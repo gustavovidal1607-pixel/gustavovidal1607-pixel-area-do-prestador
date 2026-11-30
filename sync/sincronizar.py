@@ -308,10 +308,13 @@ def competencias_por_envio(datas):
 # (ele mantém as competências à mão). A regra pela data do lote só vale para
 # linha sem COMP.
 PLANILHA_MANDA_ATE = dt.date(2026, 11, 1)   # Gustavo 23/11 noite: SÓ INTEGRADA - lote enviado antes disto = COMP da planilha (bater com os resumos)
+# Gustavo 30/11/2026: nestes prestadores a coluna COMP da planilha SEMPRE manda (ela é acertada pela competência
+# dos lotes fechados no G2 = mês do atendimento), para a Área do Prestador bater com o G2.
+PLANILHA_MANDA_PRESTADORES = {"FACIAL CARE"}
 PLANILHA_MANDA = False   # Willian 23/11 tarde: competência pela regra da pausa / 5º dia útil (Unimed = mês de envio); COMP só quando não há data
 
 
-def aplicar_competencias(linhas, convenio="", planilha_antes=False):
+def aplicar_competencias(linhas, convenio="", planilha_antes=False, planilha_sempre=False):
     """Competência de cada linha. Com PLANILHA_MANDA, a coluna COMP preenchida
     prevalece; o cálculo abaixo só preenche as linhas sem COMP.
     - UNIMED (Voxis): o próprio MÊS DE ENVIO do lote (a Unimed fecha do dia 1 ao
@@ -326,7 +329,7 @@ def aplicar_competencias(linhas, convenio="", planilha_antes=False):
         d = como_data(l.get("data_lote"))
         # Gustavo 23/11 noite: SÓ na INTEGRADA, o que foi enviado ANTES de PLANILHA_MANDA_ATE segue a COMP da
         # planilha (conferida com os resumos enviados); dali pra frente, a regra do Willian.
-        if PLANILHA_MANDA or not d or (planilha_antes and d < PLANILHA_MANDA_ATE):
+        if PLANILHA_MANDA or planilha_sempre or not d or (planilha_antes and d < PLANILHA_MANDA_ATE):
             l["comp"] = l["comp_planilha"]
     return detalhe
 
@@ -551,7 +554,8 @@ def ler_planilha(caminho, convenio, medico_pasta=None):
             if nao_calc:
                 print(f"  ! {os.path.basename(caminho)}: {len(nao_calc)} fórmulas sem valor calculado que não deu para calcular"
                       f" (ficaram vazias): " + "; ".join(nao_calc[:5]) + (" ..." if len(nao_calc) > 5 else ""), file=sys.stderr)
-            detalhe = aplicar_competencias(linhas, convenio, planilha_antes="INTEGRADA" in sem_acento(caminho))
+            detalhe = aplicar_competencias(linhas, convenio, planilha_antes="INTEGRADA" in sem_acento(caminho),
+                                           planilha_sempre=any(n in sem_acento(caminho).upper() for n in PLANILHA_MANDA_PRESTADORES))
             return linhas, avisos, aba, detalhe
         finally:
             wb.close()
