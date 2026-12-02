@@ -129,6 +129,13 @@ EXECUTANTE_PADRAO = {"CENTRUS": "CENTRUS", "PAM": "PAM", "ANGIOMED": "ANGIOMED",
 # (casando por lote + guia + data + código, como o Bradescolino). Os outros prestadores não mudam.
 # Gustavo 26/11: também a INTEGRADA INFANTIL (aba Recursos: data do recurso e protocolo vêm do XML quando
 # a planilha não tem "RECURSADO DIA dd/mm/aaaa" no STATUS / STATUS INICIAL).
+# Willian 02/12/2026: guia de um médico que a planilha não identifica (ex.: Azul no Bradesco) -> sync/medico_por_guia.json
+try:
+    MEDICO_POR_GUIA = {k: v for k, v in json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "medico_por_guia.json"),
+                       encoding="utf-8")).items() if not k.startswith("_")}
+except FileNotFoundError:
+    MEDICO_POR_GUIA = {}
+
 RECURSOS_XML = {"PATHOLOGY", "INTEGRADA INFANTIL"}
 
 
@@ -834,6 +841,10 @@ def main():
                     print(f"  ! {convenio}: não consegui ler {os.path.basename(caminho)} ({e})", file=sys.stderr)
                     erro = True
                     break
+                for l in l1:   # Willian 02/12: médico por guia (sync/medico_por_guia.json) manda sobre a planilha
+                    med = MEDICO_POR_GUIA.get(prestador, {}).get(str(l.get("guia") or ""))
+                    if med:
+                        l["medico"] = med
                 linhas += l1; avisos += a1; detalhe += d1
                 if aba1: abas.append(aba1)
                 m = dt.datetime.fromtimestamp(os.path.getmtime(caminho)).astimezone().isoformat()
