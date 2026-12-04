@@ -607,7 +607,7 @@
     // Gustavo 03/12 (faturasPorConvenio): Tipo, Paciente, Carteirinha, Guia, Data, Código, Procedimento, valores, Situação.
     if (g.semLote) return `
           <div class="rolagem">
-          <table class="tabela-faturas cartoes-mobile">
+          <table class="tabela-faturas por-convenio cartoes-mobile">
             <thead><tr><th>Tipo</th><th>Paciente</th><th>Carteirinha</th><th>Guia</th><th>Data</th><th>Código</th><th>Procedimento</th><th>Faturado</th><th>Recebido</th><th>Glosado</th><th>Situação</th></tr></thead>
             <tbody>
               ${g.linhas.map(l => { const sit = sitLinha(l); return `
@@ -622,7 +622,7 @@
                   <td class="num" data-r="Faturado">${dinheiro(l.faturado)}</td>
                   <td class="num" data-r="Recebido">${l.recebido === null ? '—' : dinheiro(l.recebido)}</td>
                   <td class="num" data-r="Glosado">${l.glosado === null ? '—' : dinheiro(Math.max(0, l.glosado))}</td>
-                  <td data-r="Situação">${selo(sit)}${historicoHtml(l)}</td>
+                  <td class="c-sit" data-r="Situação">${selo(sit)}${historicoHtml(l)}</td>
                 </tr>`; }).join('')}
             </tbody>
           </table>

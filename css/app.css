@@ -497,6 +497,14 @@ h3.titulo-form{margin:0 0 4px; font:600 14.5px var(--fonte-titulo);}
 .tabela-faturas .c-proc{min-width:200px; font-size:13px;}
 .tabela-faturas tbody tr:hover{background:#FAFCFE;}
 .quando.bloco{display:block;}
+/* Faturas por convênio (Marcelo Raposo e Nilton — Gustavo 04/12): linha mais baixa, data do pagamento ao lado do selo */
+.tabela-faturas.por-convenio{font-size:13px;}
+.tabela-faturas.por-convenio th,.tabela-faturas.por-convenio td,.tabela-faturas.por-convenio tbody th{padding:5px 10px; vertical-align:middle;}
+.tabela-faturas.por-convenio tbody th{font-size:13px; min-width:140px;}
+.tabela-faturas.por-convenio thead th:nth-child(7){text-align:left;}
+.tabela-faturas.por-convenio thead th:nth-child(n+8):nth-child(-n+10){text-align:right;}
+.tabela-faturas.por-convenio .c-sit{white-space:nowrap;}
+.tabela-faturas.por-convenio .c-sit .quando.bloco,.tabela-faturas.por-convenio .c-sit .motivo{display:inline; margin:0 0 0 8px; max-width:none; font-size:12px;}
 .motivo{display:block; color:#9A4D0C; font-size:12px; margin-top:3px; max-width:260px;}
 
 .sit{display:inline-block; padding:2px 10px; border-radius:20px; font:600 12px/1.6 var(--fonte-titulo); white-space:nowrap;}
