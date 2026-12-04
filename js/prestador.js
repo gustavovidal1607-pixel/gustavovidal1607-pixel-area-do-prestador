@@ -124,7 +124,10 @@
   }
   const TIPO_NOME = { 'CONSULTA': 'Consulta', 'SADT': 'SADT', 'HONORÁRIO': 'Honorário (GIH)' };
   const tipoNome = t => TIPO_NOME[t] || t;
-  const CONVENIO_NOME = { 'UNIMED': 'Unimed', 'BRADESCO SAÚDE': 'Bradesco Saúde', 'BRADESCO OPERADORA': 'Bradesco Operadora', 'MEDISERVICE': 'Mediservice', 'SULAMÉRICA': 'SulAmérica', 'PETROBRÁS': 'Petrobras' };
+  // Faturas por convênio (opção faturasPorConvenio): ordem dos convênios no mês e dos tipos dentro do convênio.
+  const ORDEM_CONVENIO = ['MACAÉ', 'INTERC', 'NACIONAL'];
+  const ORDEM_TIPO = ['CONSULTA', 'SADT', 'HONORÁRIO'];
+  const CONVENIO_NOME = { 'UNIMED MACAÉ': 'Unimed Macaé', 'UNIMED INTERCÂMBIO': 'Unimed Intercâmbio', 'UNIMED NACIONAL': 'Unimed Nacional', 'UNIMED': 'Unimed','BRADESCO SAÚDE': 'Bradesco Saúde', 'BRADESCO OPERADORA': 'Bradesco Operadora', 'MEDISERVICE': 'Mediservice', 'SULAMÉRICA': 'SulAmérica', 'PETROBRÁS': 'Petrobras' };
 
   // Estado da Área do Prestador (zera a cada login).
   let P = null;
@@ -455,7 +458,7 @@
       return;
     }
     caixa.innerHTML = `
-      ${cabecalho('Faturas', 'Lotes e guias da competência, com a situação de cada procedimento.', filtros({ todas: true }))}
+      ${cabecalho('Faturas', OPC().faturasPorConvenio ? 'Atendimentos da competência por convênio, com a situação de cada procedimento. Clique no convênio para abrir.' : 'Lotes e guias da competência, com a situação de cada procedimento.', filtros({ todas: true }))}
       <div class="pasta faturas-pasta">
         <div class="pasta-barra">
           <div class="pasta-resumo" id="fat-resumo"></div>
@@ -507,19 +510,30 @@
       alvo.innerHTML = `<div class="vazio"><strong>${todas.length ? 'Nada com esse filtro' : 'Nada nesta competência'}</strong>${todas.length ? 'Mude a situação ou limpe a busca.' : 'Escolha outra competência ou convênio.'}</div>`;
       return;
     }
-    // Agrupa por convênio + lote.
+    // Agrupa por convênio + lote. Com faturasPorConvenio (Gustavo 03/12: Marcelo Raposo e Nilton) o bloco é o
+    // convênio inteiro do mês, sem lote: Unimed Macaé primeiro, depois Unimed Intercâmbio; dentro, consulta, SADT, honorário.
+    const porConv = !!OPC().faturasPorConvenio;
     const grupos = [];
     const idx = {};
     lista.forEach(l => {
-      const k = `${l.competencia || P.comp}|${l.convenio}|${l.lote || ''}`;
-      if (!idx[k]){ idx[k] = { competencia: l.competencia || P.comp, convenio: l.convenio, lote: l.lote, data_lote: l.data_lote, linhas: [] }; grupos.push(idx[k]); }
+      const k = `${l.competencia || P.comp}|${l.convenio}|${porConv ? '' : (l.lote || '')}`;
+      if (!idx[k]){ idx[k] = { competencia: l.competencia || P.comp, convenio: l.convenio, lote: porConv ? null : l.lote, data_lote: porConv ? null : l.data_lote, semLote: porConv, linhas: [] }; grupos.push(idx[k]); }
       idx[k].linhas.push(l);
     });
-    if (!P.comp) grupos.sort((a, b) => b.competencia.localeCompare(a.competencia));
+    if (porConv){
+      const oc = c => { const i = ORDEM_CONVENIO.findIndex(x => String(c || '').includes(x)); return i < 0 ? ORDEM_CONVENIO.length : i; };
+      const ot = t => { const i = ORDEM_TIPO.indexOf(t); return i < 0 ? ORDEM_TIPO.length : i; };
+      grupos.sort((a, b) => b.competencia.localeCompare(a.competencia) || oc(a.convenio) - oc(b.convenio) || a.convenio.localeCompare(b.convenio));
+      grupos.forEach(g => g.linhas.sort((x, y) => ot(x.tipo) - ot(y.tipo)
+        || String(x.paciente || '').localeCompare(String(y.paciente || ''), 'pt-BR')
+        || String(x.data || '').localeCompare(String(y.data || '')) || String(x.guia || '').localeCompare(String(y.guia || ''), 'pt-BR', { numeric: true })));
+    }
+    else if (!P.comp) grupos.sort((a, b) => b.competencia.localeCompare(a.competencia));
     // Gustavo 26/11: cada lote aparece FECHADO (faturado, pago e aguardando do lote) e abre ao clicar.
     // Com busca de paciente/guia os lotes abrem sozinhos (para ver a guia achada).
     const abrirTodos = !!b;
-    if (!OPC().lotesFechados){ alvo.onclick = null; alvo.innerHTML = grupos.map(loteAberto).join(''); return; }
+    const dicaAbrir = porConv ? 'Abrir e ver os atendimentos' : 'Abrir o lote e ver as guias', dicaFechar = porConv ? 'Fechar' : 'Fechar o lote';
+    if (!OPC().lotesFechados && !porConv){ alvo.onclick = null; alvo.innerHTML = grupos.map(loteAberto).join(''); return; }
     alvo.innerHTML = grupos.map(g => {
       const chaveLote = `${g.competencia}|${g.convenio}|${g.lote || ''}`;
       const aberto = abrirTodos || P.abertos.has(chaveLote);
@@ -528,12 +542,12 @@
       const sitLote = situacaoLote(g.linhas);
       return `
         <section class="lote${aberto ? ' aberto' : ''}" data-lote="${h(chaveLote)}">
-          <button type="button" class="lote-cabeca" aria-expanded="${aberto}" title="${aberto ? 'Fechar o lote' : 'Abrir o lote e ver as guias'}">
+          <button type="button" class="lote-cabeca" aria-expanded="${aberto}" title="${aberto ? dicaFechar : dicaAbrir}">
             <span class="lote-id">
               <span class="seta" aria-hidden="true"></span>
               ${P.comp ? '' : `<span class="chip comp">${compBR(g.competencia)}</span>`}
-              <span class="chip conv">${h(g.convenio)}</span>
-              <strong>Lote ${h(g.lote || 'sem número')}</strong>
+              ${g.semLote ? `<strong>${h(CONVENIO_NOME[g.convenio] || g.convenio)}</strong>` : `<span class="chip conv">${h(g.convenio)}</span>
+              <strong>Lote ${h(g.lote || 'sem número')}</strong>`}
               ${g.data_lote ? `<span class="quando">${dataBR(g.data_lote)}</span>` : ''}
             </span>
             <span class="lote-tot">
@@ -559,7 +573,7 @@
       else { P.abertos.delete(k); const t = $('.rolagem', sec); if (t) t.remove(); }
       sec.classList.toggle('aberto', abrir);
       cab.setAttribute('aria-expanded', String(abrir));
-      cab.title = abrir ? 'Fechar o lote' : 'Abrir o lote e ver as guias';
+      cab.title = abrir ? dicaFechar : dicaAbrir;
     };
   }
 
@@ -590,6 +604,29 @@
 
   // Guias de um lote (aparece quando o lote é aberto).
   function tabelaLote(g){
+    // Gustavo 03/12 (faturasPorConvenio): Tipo, Paciente, Carteirinha, Guia, Data, Código, Procedimento, valores, Situação.
+    if (g.semLote) return `
+          <div class="rolagem">
+          <table class="tabela-faturas cartoes-mobile">
+            <thead><tr><th>Tipo</th><th>Paciente</th><th>Carteirinha</th><th>Guia</th><th>Data</th><th>Código</th><th>Procedimento</th><th>Faturado</th><th>Recebido</th><th>Glosado</th><th>Situação</th></tr></thead>
+            <tbody>
+              ${g.linhas.map(l => { const sit = sitLinha(l); return `
+                <tr>
+                  <td data-r="Tipo">${h(tipoNome(l.tipo))}${l.grau && l.grau !== '00' ? ` <small class="quando">grau ${h(l.grau)}</small>` : ''}</td>
+                  <th scope="row" class="c-pac" data-r="">${h(l.paciente || '—')}${l.medico && !P.medico ? `<small class="quando bloco">${h(l.medico)}</small>` : ''}</th>
+                  <td class="mono" data-r="Carteirinha">${h(l.carteirinha || '—')}</td>
+                  <td class="mono" data-r="Guia">${h(l.guia || '—')}</td>
+                  <td class="mono" data-r="Data">${dataBR(l.data)}</td>
+                  <td class="mono" data-r="Código">${h(l.codigo || '')}</td>
+                  <td class="c-proc" data-r="Procedimento">${h(l.procedimento || '')}${l.qtd && l.qtd !== 1 ? ` <small class="quando">× ${String(l.qtd).replace('.', ',')}</small>` : ''}</td>
+                  <td class="num" data-r="Faturado">${dinheiro(l.faturado)}</td>
+                  <td class="num" data-r="Recebido">${l.recebido === null ? '—' : dinheiro(l.recebido)}</td>
+                  <td class="num" data-r="Glosado">${l.glosado === null ? '—' : dinheiro(Math.max(0, l.glosado))}</td>
+                  <td data-r="Situação">${selo(sit)}${historicoHtml(l)}</td>
+                </tr>`; }).join('')}
+            </tbody>
+          </table>
+          </div>`;
     return `
           <div class="rolagem">
           <table class="tabela-faturas cartoes-mobile">

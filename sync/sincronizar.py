@@ -50,8 +50,8 @@ PRESTADORES = [
     "FERNANDO LINHARES", "GABRIEL FABRIS", "GUTO MAXILO", "HMS RIO", "HS ENDOSCOPIA",
     "HUMBERTO HENRIQUE", "IMN - MACAÉ", "IMN - RO", "INSPIRAR", "INTEGRADA INFANTIL",
     "IRNAK", "JOÃO GUILHERME", "JOSÉ CARLOS DE MENEZES", "LUCAS MISSIBA PJ",
-    "MARCELO SOARES NEVES", "MAXILO FACIAL", "MS SANTOS", "MULTIFISIO",
-    "NATHALIA SABER DE ANDRADE", "NILBERTO SIQUEIRA", "NORTEMED", "OXIGENIO", "PAM",
+    "MARCELO RAPOSO", "MARCELO SOARES NEVES", "MAXILO FACIAL", "MS SANTOS", "MULTIFISIO",
+    "NATHALIA SABER DE ANDRADE", "NILBERTO SIQUEIRA", "NILTON", "NORTEMED", "OXIGENIO", "PAM",
     "PATHOLOGY", "PAULA BECKER", "PEDRO MAY", "RAFAEL PEÇANHA", "RENAN BRITO",
     "RODRIGO LOUREIRO-HMS", "SAMIRA SALIM DE CARVALHO",
     "VERONICA RODRIGUES", "VINICIUS ANTUNES",
@@ -137,6 +137,21 @@ except FileNotFoundError:
     MEDICO_POR_GUIA = {}
 
 RECURSOS_XML = {"PATHOLOGY", "INTEGRADA INFANTIL"}
+
+# Gustavo 03/12/2026: para estes prestadores a Unimed aparece SEPARADA no portal (Unimed Macaé / Unimed Intercâmbio),
+# pela coluna CONVÊNIO da planilha (UNIMED MACAÉ / UNIMED INTER). Os outros prestadores seguem com "UNIMED" só.
+UNIMED_SEPARADA = {"MARCELO RAPOSO", "NILTON"}
+
+
+def unimed_da_linha(operadora):
+    o = sem_acento(operadora or "").upper()
+    if "MACAE" in o:
+        return "UNIMED MACAÉ"
+    if "INTER" in o:
+        return "UNIMED INTERCÂMBIO"
+    if "NACIONAL" in o:
+        return "UNIMED NACIONAL"
+    return "UNIMED"
 
 
 def sem_acento(texto):
@@ -536,6 +551,7 @@ def ler_planilha(caminho, convenio, medico_pasta=None):
                     "data_lote": valor_json(pega("data_lote")),
                     "tipo": pega("tipo"),
                     "paciente": pega("paciente"),
+                    "carteirinha": texto_id(pega("matricula")),   # Gustavo 03/12: carteirinha do paciente em Faturas
                     "guia": texto_id(pega("guia")),
                     "data": valor_json(pega("data")),
                     "grau": texto_id(pega("grau")),
@@ -859,6 +875,9 @@ def main():
                 for l in linhas:
                     if not l.get("previsao_pagamento"):
                         l["previsao_pagamento"] = previsao_sulamerica(prestador, l.get("tipo"), l.get("data_lote"))
+            if prestador in UNIMED_SEPARADA and sem_acento(convenio).upper() == "UNIMED":
+                for l in linhas:
+                    l["convenio"] = unimed_da_linha(l.get("operadora"))
             if erro:  # não manda metade: o portal trocaria tudo do convênio pelo que leu
                 falhas += 1
                 continue

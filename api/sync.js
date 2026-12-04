@@ -73,7 +73,7 @@ module.exports = L.rota(async (req, res) => {
     linhas.push(r);
   });
 
-  const colunas = ['previsao_pagamento', 'convenio', 'operadora', 'competencia', 'lote', 'data_lote', 'tipo', 'tipo_original', 'paciente', 'guia', 'data', 'grau',
+  const colunas = ['previsao_pagamento', 'convenio', 'operadora', 'competencia', 'lote', 'data_lote', 'tipo', 'tipo_original', 'paciente', 'carteirinha', 'guia', 'data', 'grau',
     'codigo', 'procedimento', 'qtd', 'faturado', 'recebido', 'glosado', 'data_pagamento', 'status', 'situacao', 'motivo_glosa', 'medico',
     'status_inicial', 'data_pagamento_inicial', 'recurso_recursado', 'recurso_acatado', 'recurso_data', 'recurso_protocolo', 'resposta_operadora'];
   const tipos = { previsao_pagamento: 'date', data_lote: 'date', data: 'date', data_pagamento: 'date', qtd: 'numeric', faturado: 'numeric', recebido: 'numeric', glosado: 'numeric',
@@ -260,6 +260,7 @@ function normalizar(x, fonte){
     tipo,
     tipo_original: texto(x.tipo, 40),
     paciente: texto(x.paciente, 160),
+    carteirinha: texto(x.carteirinha, 30),
     guia: texto(x.guia, 60),
     data: data(x.data),
     grau: texto(x.grau, 10),

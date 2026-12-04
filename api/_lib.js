@@ -32,8 +32,13 @@ const ABAS_EXCLUSIVAS = { 'PATHOLOGY': ['lotes'] };
 //   seloLoteRecurso    selo do lote segue o recurso/glosa ("Recursado dia ...", "Recurso negado"...)
 //   acatadoComoAcatado STATUS ACATADO = selo "Acatado"
 //   cartoesRecursoClicaveis  aba Recursos: cartões dos totais filtram a lista (padrão dos cartões de Lotes Bradesco)
+//   faturasPorConvenio Faturas: dentro do mês, um bloco FECHADO por convênio (sem lote; abre ao clicar), Unimed Macaé
+//                      antes da Unimed Intercâmbio; linhas na ordem consulta, SADT, honorário; colunas Tipo, Paciente,
+//                      Carteirinha, Guia, Data, Código, Procedimento, Faturado, Recebido, Glosado, Situação
 const PERSONALIZACAO = {
   'INTEGRADA INFANTIL': { abaRecursos: true, lotesFechados: true, atencaoEmAnalise: true, historicoGuia: true, seloLoteRecurso: true, acatadoComoAcatado: true, cartoesRecursoClicaveis: true },   // Gustavo 26/11
+  'MARCELO RAPOSO': { faturasPorConvenio: true },   // Gustavo 03/12 (Unimed Macaé / Intercâmbio separadas no sync)
+  'NILTON': { faturasPorConvenio: true },           // Gustavo 03/12
 };
 const opcoesPrestador = nome => ({ ...(PERSONALIZACAO[String(nome || '').trim().toUpperCase()] || {}) });
 const abasExtras = nome => (ABAS_EXCLUSIVAS[String(nome || '').trim().toUpperCase()] || [])
@@ -182,6 +187,7 @@ function prepararBanco(){
     await db.query(`ALTER TABLE producao ADD COLUMN IF NOT EXISTS recurso_data DATE`);
     await db.query(`ALTER TABLE producao ADD COLUMN IF NOT EXISTS recurso_protocolo TEXT`);
     await db.query(`ALTER TABLE producao ADD COLUMN IF NOT EXISTS resposta_operadora TEXT`);
+    await db.query(`ALTER TABLE producao ADD COLUMN IF NOT EXISTS carteirinha TEXT`);   // Gustavo 03/12: carteirinha em Faturas
     await db.query(`CREATE TABLE IF NOT EXISTS sincronizacoes (
       prestador_id INT NOT NULL REFERENCES prestadores(id) ON DELETE CASCADE,
       convenio TEXT NOT NULL,
