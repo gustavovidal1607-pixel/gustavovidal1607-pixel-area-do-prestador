@@ -796,8 +796,10 @@ def ler_chamados(caminhos):
     """Lista de chamados das pastas das planilhas; None se algum arquivo não deu para ler (o portal mantém os de antes)."""
     chamados = {}
     for pasta in dict.fromkeys(os.path.dirname(c) for c, _ in caminhos):
-        arq = os.path.join(pasta, ARQUIVO_CHAMADOS)
-        if not os.path.isfile(arq):
+        # Gustavo 09/12/2026: chamado vale para qualquer convênio (ex.: SulAmérica da OXIGENIO) -> CHAMADOS.json
+        arq = next((os.path.join(pasta, n) for n in (ARQUIVO_CHAMADOS, "CHAMADOS.json")
+                    if os.path.isfile(os.path.join(pasta, n))), None)
+        if not arq:
             continue
         try:
             with open(arq, encoding="utf-8-sig") as f:
@@ -942,12 +944,12 @@ def main():
                       "arquivo": " + ".join(os.path.basename(c) for c, _ in caminhos),
                       "arquivo_modificado": modificado, "linhas": linhas,
                       "competencias_por_envio": detalhe}
-            if sem_acento(convenio) == "BRADESCO":
+            if True:  # chamados de qualquer convênio (Gustavo 09/12/2026)
                 chamados = ler_chamados(caminhos)
                 if chamados is not None:
                     pacote["chamados"] = chamados
                     if chamados:
-                        print(f"    chamados Bradesco: {len(chamados)} lotes com chamado aberto")
+                        print(f"    chamados: {len(chamados)} lotes com chamado aberto")
             total = round(sum(float(l["faturado"]) for l in linhas if isinstance(l["faturado"], (int, float))), 2)
             print(f"  {convenio:<12} aba {aba or '-':<9} {len(linhas):>5} linhas  faturado {total:>12,.2f}"
                   + (f"  ({len(avisos)} ignoradas)" if avisos else ""))
