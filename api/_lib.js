@@ -43,6 +43,7 @@ const PERSONALIZACAO = {
   'MARCELO RAPOSO': { faturasPorConvenio: true },   // Gustavo 03/12 (Unimed Macaé / Intercâmbio separadas no sync)
   'NILTON': { faturasPorConvenio: true },           // Gustavo 03/12
   'OXIGENIO': { lotesTabela: true, statusPlanilha: true },   // Gustavo 09/12: lote = uma linha clicável; STATUS da planilha manda
+  'FACIAL CARE': { lotesTabela: true, statusPlanilha: true },   // Gustavo 09/12: mesma visualização da OXIGENIO
 };
 const opcoesPrestador = nome => ({ ...(PERSONALIZACAO[String(nome || '').trim().toUpperCase()] || {}) });
 const abasExtras = nome => (ABAS_EXCLUSIVAS[String(nome || '').trim().toUpperCase()] || [])
