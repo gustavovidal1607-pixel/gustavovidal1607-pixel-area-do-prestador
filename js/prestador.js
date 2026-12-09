@@ -67,8 +67,11 @@
   // Willian 26-27/11: guia ainda sem pagamento num lote com chamado aberto no Bradesco = "Chamado aberto nº X"
   // (laranja). Vale para toda guia aguardando do lote: a lista guias_pendentes do JSON nem sempre bate com a
   // planilha (guia já baixada lá ou pendente que não está na lista); chamado.guia_pendente vem só como informação.
+  // Gustavo 09/12/2026: chamado com prazo de resposta (ex.: SulAmérica, até 14 dias) mostra "previsão de resposta"
+  // com a data no lugar do "aguardando pagamento". O prazo vem na situação do chamado ("... resposta até dd/mm/aaaa").
+  const prazoResposta = c => { const m = /resposta at[ée] (\d{2}\/\d{2}\/\d{4})/i.exec((c && c.situacao) || ''); return m ? m[1] : ''; };
   const chamadoDaLinha = l => l.situacao === 'aguardando' && l.chamado && l.chamado.numero
-    ? { nome: `Chamado aberto nº ${l.chamado.numero}`, classe: 'chamado' } : null;
+    ? { nome: `Chamado aberto nº ${l.chamado.numero}${prazoResposta(l.chamado) ? ` · previsão de resposta ${prazoResposta(l.chamado)}` : ''}`, classe: 'chamado' } : null;
   const sitLinha = l => {
     const ch = chamadoDaLinha(l);
     if (ch) return ch;
@@ -731,7 +734,7 @@
     const comChamado = linhas.find(l => l.chamado && l.chamado.numero);
     if (comChamado && linhas.some(l => l.situacao === 'aguardando')){
       const c = comChamado.chamado;
-      return { nome: `Chamado aberto nº ${c.numero}${c.aberto_em ? ` · ${dataBR(c.aberto_em)}` : ''}`, classe: 'chamado' };
+      return { nome: `Chamado aberto nº ${c.numero}${c.aberto_em ? ` · ${dataBR(c.aberto_em)}` : ''}${prazoResposta(c) ? ` · previsão de resposta ${prazoResposta(c)}` : ''}`, classe: 'chamado' };
     }
     if (!OPC().seloLoteRecurso){
       // como era antes de 26/11 (com o selo "Em análise para recurso" de quem tem atencaoEmAnalise)
