@@ -754,7 +754,7 @@
       $('#docs-lista').innerHTML = lista.length ? Object.keys(porComp).sort().reverse().map(c => `
         <section class="painel grupo-docs">
           <h3>${h(compNome(c))}</h3>
-          <ul class="docs">${porComp[c].map(d => itemDocumento(d, false)).join('')}</ul>
+          <ul class="docs">${porComp[c].map(d => itemDocumento(d)).join('')}</ul>
         </section>`).join('')
         : `<div class="painel vazio"><strong>Nenhum documento${docs.length ? ' com esse filtro' : ' ainda'}</strong>${docs.length ? 'Mude o filtro.' : 'Quando a Faturas Med anexar, eles aparecem aqui.'}</div>`;
     };
@@ -771,7 +771,7 @@
     desenhar();
   }
 
-  function itemDocumento(d, equipe){
+  function itemDocumento(d){
     // Espelho: título montado dos campos ("Unimed · Analítico · 10/2026 · Seq 1").
     const espelho = d.categoria === 'espelho';
     const titulo = d.categoria === 'protocolo'
@@ -783,7 +783,6 @@
       d.data_envio ? `<span>${d.categoria === 'protocolo' ? 'enviado em' : espelho ? 'pago em' : 'de'} ${dataBR(d.data_envio)}</span>` : '',
       d.categoria === 'protocolo' ? (d.lote_pago ? '<span class="sit pago">pago</span>'
         : d.previsao ? `<span class="previsao">previsão de pagamento <b>${dataBR(d.previsao)}</b></span>` : '<span class="quando">sem previsão de pagamento</span>') : '',
-      equipe ? `<span>${h(d.prestador_nome)} · ${compBR(d.competencia)}</span>` : '',
     ].filter(Boolean).join('');
     return `
       <li class="${d.excluido_em ? 'excluido' : ''}">
@@ -793,12 +792,10 @@
           <div class="doc-meta">${meta}</div>
           <small class="doc-nome" title="${h(d.nome_original)}">${espelho ? '' : h(d.nome_original) + ' · '}${CF().tamanhoBR(d.tamanho)}</small>
           ${d.observacao ? `<small class="doc-obs">${h(d.observacao)}</small>` : ''}
-          ${equipe && d.excluido_em ? `<small class="situacao excluida">Excluído ${h(CF().quandoBR(d.excluido_em))}${d.excluido_por_nome ? ' por ' + h(d.excluido_por_nome) : ''}</small>` : ''}
         </div>
         ${d.excluido_em ? '' : `<div class="doc-acoes">
           <a class="botao secundario pequeno" href="/api/documentos?id=${d.id}" target="_blank" rel="noopener">Abrir</a>
           <a class="botao primario pequeno" href="/api/documentos?id=${d.id}&baixar=1" data-baixar="${d.id}">Baixar</a>
-          ${equipe ? `<button type="button" class="botao fantasma pequeno" data-editar-doc="${d.id}">Editar</button><button type="button" class="botao fantasma pequeno perigo-texto" data-excluir-doc="${d.id}">Excluir</button>` : ''}
         </div>`}
       </li>`;
   }
@@ -1880,17 +1877,15 @@
   }
 
   // ================================================================ EQUIPE: aba Prestadores
-  const E = { admin: null, docs: null, filtroPrestador: '', filtroCategoria: '', verExcluidos: false, categoria: 'protocolo' };
+  // Gustavo 09/12/2026: saiu a lista "Documentos enviados" da equipe (os documentos continuam
+  // no portal de cada prestador; editar/excluir saiu junto com a lista).
+  const E = { admin: null, categoria: 'protocolo' };
 
   async function equipe(caixa){
     caixa.innerHTML = `<div class="carregando">Carregando…</div>`;
     try {
-      const [admin, docs] = await Promise.all([
-        CF().api('/api/admin?acao=dados'),
-        CF().api(`/api/documentos?acao=lista${E.verExcluidos ? '&excluidos=1' : ''}`),
-      ]);
-      E.admin = admin; E.docs = docs.documentos;
-      CF().estado.admin = admin;
+      E.admin = await CF().api('/api/admin?acao=dados');
+      CF().estado.admin = E.admin;
     } catch (e){ caixa.innerHTML = `<div class="vazio"><strong>Não deu para carregar</strong>${h(e.message)}</div>`; return; }
     const { prestadores } = E.admin;
     const ativos = prestadores.filter(p => p.ativo);
@@ -1968,24 +1963,8 @@
           </form>
         </section>
 
-        <section class="painel inteiro-grade">
-          <div class="bloco-titulo">
-            <h2>Documentos enviados</h2>
-            <div class="filtros-portal compacto">
-              <select id="e-prest" aria-label="Prestador"><option value="">Todos os prestadores</option>${prestadores.map(p => `<option value="${p.id}" ${String(p.id) === E.filtroPrestador ? 'selected' : ''}>${h(p.nome)}</option>`).join('')}</select>
-              <select id="e-cat" aria-label="Tipo"><option value="">Todos os documentos</option><option value="protocolo" ${E.filtroCategoria === 'protocolo' ? 'selected' : ''}>Protocolos</option><option value="espelho" ${E.filtroCategoria === 'espelho' ? 'selected' : ''}>Espelhos de pagamento</option><option value="repasse" ${E.filtroCategoria === 'repasse' ? 'selected' : ''}>Repasses</option></select>
-              <label class="marcar"><input type="checkbox" id="e-excl" ${E.verExcluidos ? 'checked' : ''}> mostrar excluídos</label>
-            </div>
-          </div>
-          <ul class="docs" id="e-docs"></ul>
-        </section>
       </div>`;
     ligarEquipe(caixa);
-  }
-
-  function listaDocsEquipe(){
-    const lista = E.docs.filter(d => (!E.filtroPrestador || String(d.prestador_id) === E.filtroPrestador) && (!E.filtroCategoria || d.categoria === E.filtroCategoria));
-    $('#e-docs').innerHTML = lista.length ? lista.map(d => itemDocumento(d, true)).join('') : '<li class="vazio-li">Nenhum documento.</li>';
   }
 
   function semAcento(t){ return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim(); }
@@ -2008,12 +1987,8 @@
   }
 
   function ligarEquipe(caixa){
-    listaDocsEquipe();
     filtrarPrestadores();
     $('#busca-prest').oninput = ev => { E.buscaPrest = ev.target.value; filtrarPrestadores(); };
-    $('#e-prest').onchange = ev => { E.filtroPrestador = ev.target.value; listaDocsEquipe(); };
-    $('#e-cat').onchange = ev => { E.filtroCategoria = ev.target.value; listaDocsEquipe(); };
-    $('#e-excl').onchange = ev => { E.verExcluidos = ev.target.checked; equipe($('#conteudo')); };
 
     $('#form-prestador').onsubmit = async ev => {
       ev.preventDefault();
@@ -2123,19 +2098,10 @@
     };
 
     caixa.onclick = async ev => {
-      const t = ev.target.closest('[data-excluir-doc],[data-editar-doc],[data-renomear-p],[data-ativo-p],[data-ver-resumo],[data-ver-lotes],[data-ver-recursos]');
+      const t = ev.target.closest('[data-renomear-p],[data-ativo-p],[data-ver-resumo],[data-ver-lotes],[data-ver-recursos]');
       if (!t) return;
       try {
-        if (t.dataset.editarDoc){
-          const d = E.docs.find(x => x.id === Number(t.dataset.editarDoc));
-          if (!(await editarDocumento(d))) return;
-          CF().aviso('Documento atualizado.');
-        } else if (t.dataset.excluirDoc){
-          const d = E.docs.find(x => x.id === Number(t.dataset.excluirDoc));
-          if (!(await CF().confirmar({ titulo: 'Excluir este documento?', texto: `<strong>${h(d.nome_original)}</strong> sai do portal de ${h(d.prestador_nome)}. Fica só o registro de quem excluiu.`, botao: 'Excluir', perigo: true }))) return;
-          await CF().api(`/api/documentos?id=${d.id}`, { method: 'DELETE' });
-          CF().aviso('Documento excluído.');
-        } else if (t.dataset.renomearP){
+        if (t.dataset.renomearP){
           const p = E.admin.prestadores.find(x => x.id === Number(t.dataset.renomearP));
           const nome = await CF().pedirTexto('Renomear prestador', 'Nome (igual ao da pasta das planilhas)', p.nome);
           if (nome === null || nome === p.nome) return;
@@ -2162,53 +2128,6 @@
     };
   }
 
-  // Diálogo para corrigir convênio / competência / número / data de um documento.
-  function editarDocumento(d){
-    return new Promise(resolve => {
-      const dlg = $('#dialogo');
-      const convs = E.admin.convenios_prestador.slice();
-      if (d.convenio && !convs.includes(d.convenio)) convs.unshift(d.convenio);
-      const prDoc = E.admin.prestadores.find(x => x.id === d.prestador_id);
-      const medicosDoc = ((prDoc && prDoc.medicos) || []).slice();
-      if (d.medico && !medicosDoc.includes(d.medico)) medicosDoc.unshift(d.medico);
-      dlg.innerHTML = `
-        <form id="form-editar-doc">
-          <h2>Editar ${d.categoria === 'protocolo' ? 'protocolo' : 'documento'}</h2>
-          <p>${h(d.nome_original)}</p>
-          <label class="campo"><span>Convênio</span><select name="convenio"><option value="">—</option>${convs.map(c => `<option ${c === d.convenio ? 'selected' : ''}>${h(c)}</option>`).join('')}</select></label>
-          ${medicosDoc.length ? `<label class="campo"><span>Executante</span><select name="medico"><option value="">Clínica inteira</option>${medicosDoc.map(m => `<option ${m === d.medico ? 'selected' : ''}>${h(m)}</option>`).join('')}</select></label>` : ''}
-          ${d.categoria === 'protocolo' ? `
-            <label class="campo"><span>Número do protocolo</span><input name="numero" value="${h(d.numero)}"></label>
-            <label class="campo"><span>Data de envio</span><input name="data_envio" type="date" value="${h(d.data_envio || '')}"></label>
-            <label class="campo"><span>Previsão de pagamento</span><input name="previsao_pagamento" type="date" value="${h(d.previsao_pagamento || '')}">
-              <small>${d.previsao_pagamento ? 'Definida no protocolo.' : d.previsao ? `Vazia = vale a do lote (${dataBR(d.previsao)}).` : 'Vazia = sem previsão.'}</small></label>` : ''}
-          <label class="campo"><span>Competência</span><input name="competencia" value="${compBR(d.competencia)}" placeholder="MM/AAAA" maxlength="7"></label>
-          <label class="campo"><span>Observação</span><input name="observacao" value="${h(d.observacao)}"></label>
-          <p class="erro" role="alert"></p>
-          <div class="rodape-dialogo">
-            <button type="button" class="botao fantasma" data-fechar>Cancelar</button>
-            <button type="submit" class="botao primario">Salvar</button>
-          </div>
-        </form>`;
-      let salvo = false;
-      const f = $('#form-editar-doc');
-      $('[data-fechar]', dlg).onclick = () => dlg.close();
-      if (f.data_envio) f.data_envio.onchange = () => { const c = competenciaPelaData(f.data_envio.value, f.convenio.value); if (c) f.competencia.value = compBR(c); };
-      f.onsubmit = async ev => {
-        ev.preventDefault();
-        const m = f.competencia.value.trim().match(/^(0[1-9]|1[0-2])\/(\d{4})$/);
-        if (!m){ $('.erro', f).textContent = 'Competência como MM/AAAA.'; return; }
-        const corpo = { id: d.id, convenio: f.convenio.value, competencia: `${m[2]}-${m[1]}`, observacao: f.observacao.value };
-        if (f.medico) corpo.medico = f.medico.value;
-        if (f.numero){ corpo.numero = f.numero.value; corpo.data_envio = f.data_envio.value; corpo.previsao_pagamento = f.previsao_pagamento.value; }
-        try { await CF().api('/api/documentos?acao=editar', { method: 'POST', body: JSON.stringify(corpo) }); salvo = true; dlg.close(); }
-        catch (e){ $('.erro', f).textContent = e.message; }
-      };
-      dlg.onclose = () => resolve(salvo);
-      dlg.showModal();
-    });
-  }
-
   // Produção: PDF vai direto para o Blob privado; local: passa pelo servidor.
   async function enviarDocumento(meta, arquivo, progresso){
     if (!CF().estado.direto){
@@ -2230,5 +2149,81 @@
     return CF().api('/api/documentos?acao=registrar', { method: 'POST', body: JSON.stringify({ ...meta, chave: r.pathname, nome: arquivo.name, tamanho: arquivo.size }) });
   }
 
-  window.CFPrestador = { portal, equipe, abrirResumo, abrirLotes, abrirRecursos };
+  // ================================================================ EQUIPE: aba Prestadores ativos
+  // Gustavo 09/12/2026: quem já tem acesso liberado (login de prestador ativo), quem ainda
+  // falta liberar (cadastro + lista PRESTADORES do sync), último acesso e última sincronização.
+  const A = { dados: null, filtro: '', busca: '' };
+
+  function horaBrasilia(ts){
+    if (!ts) return '';
+    const p = Object.fromEntries(new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
+      .formatToParts(new Date(ts)).map(x => [x.type, x.value]));
+    return `${p.day}/${p.month}/${p.year} às ${p.hour}:${p.minute}`;
+  }
+
+  async function ativos(caixa){
+    caixa.innerHTML = `<div class="carregando">Carregando…</div>`;
+    try { A.dados = await CF().api('/api/admin?acao=ativos'); }
+    catch (e){ caixa.innerHTML = `<div class="vazio"><strong>Não deu para carregar</strong>${h(e.message)}</div>`; return; }
+    const ps = A.dados.prestadores;
+    const com = ps.filter(p => p.com_acesso).length;
+    caixa.innerHTML = `
+      <section class="painel">
+        <div class="bloco-titulo" style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap">
+          <h2 style="margin:0">Prestadores ativos <small class="contagem" id="ativos-contagem"></small></h2>
+          <div class="filtros-portal compacto">
+            <div class="segmento" role="group" aria-label="Filtro" id="ativos-filtro">
+              <button type="button" data-f="" aria-pressed="${A.filtro === ''}">Todos (${ps.length})</button>
+              <button type="button" data-f="com" aria-pressed="${A.filtro === 'com'}">Com acesso (${com})</button>
+              <button type="button" data-f="sem" aria-pressed="${A.filtro === 'sem'}">Sem acesso (${ps.length - com})</button>
+            </div>
+            <label class="busca"><span class="sr-only">Pesquisar prestador</span>
+              <input type="search" id="busca-ativos" placeholder="Pesquisar prestador…" autocomplete="off" value="${h(A.busca)}">
+            </label>
+          </div>
+        </div>
+        <p class="sub">Com acesso = prestador ativo com login ativo (já pode entrar na Área). Sem acesso = falta criar ou reativar o login em <b>Acessos</b>.
+          Último acesso em horário de Brasília; a contagem de entradas começou em 09/12/2026.${A.dados.lista_sync ? '' : ' <b>Lista do sync não encontrada</b>: só os cadastrados aparecem.'}</p>
+        <div class="rolagem">
+          <table class="tabela-faturas cartoes-mobile">
+            <thead><tr><th>Prestador</th><th>Acesso</th><th>Login</th><th>Último acesso</th><th>Entradas</th><th>Última sincronização</th></tr></thead>
+            <tbody id="ativos-corpo"></tbody>
+          </table>
+        </div>
+      </section>`;
+    desenharAtivos();
+    $('#ativos-filtro').onclick = ev => {
+      const b = ev.target.closest('[data-f]'); if (!b) return;
+      A.filtro = b.dataset.f;
+      $$('#ativos-filtro [data-f]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.f === A.filtro)));
+      desenharAtivos();
+    };
+    $('#busca-ativos').oninput = ev => { A.busca = ev.target.value; desenharAtivos(); };
+  }
+
+  function desenharAtivos(){
+    const ps = A.dados.prestadores;
+    const termo = semAcento(A.busca);
+    const lista = ps.filter(p => (A.filtro === '' || (A.filtro === 'com') === p.com_acesso) && (!termo || semAcento(p.nome).includes(termo)));
+    $('#ativos-contagem').textContent = lista.length === ps.length ? String(ps.length) : `${lista.length} de ${ps.length}`;
+    const situacao = p => {
+      if (p.com_acesso) return '<span class="selo prestador">com acesso</span>';
+      let motivo = 'sem login';
+      if (p.nao_cadastrado) motivo = 'não cadastrado';
+      else if (!p.ativo) motivo = 'prestador desativado';
+      else if (p.logins.length) motivo = 'login desativado';
+      return `<span class="selo off">sem acesso</span> <small class="quando">${motivo}</small>`;
+    };
+    $('#ativos-corpo').innerHTML = lista.length ? lista.map(p => `
+      <tr>
+        <th>${h(p.nome)}${p.junto_de ? `<br><small class="quando">planilhas entram em ${h(p.junto_de)}</small>` : ''}${p.id && !p.na_lista_sync ? '<br><small class="quando">fora da lista do sync</small>' : ''}</th>
+        <td data-r="Acesso">${situacao(p)}</td>
+        <td data-r="Login" class="mono">${p.logins.length ? p.logins.map(x => `${h(x.login)}${x.ativo ? '' : ' <small class="quando">(desativado)</small>'}`).join('<br>') : '—'}</td>
+        <td data-r="Último acesso">${p.logins.length ? (p.ultimo_acesso ? h(horaBrasilia(p.ultimo_acesso)) : '<span class="quando">nunca entrou</span>') : '—'}</td>
+        <td data-r="Entradas" class="num">${p.logins.length ? (p.total_acessos || (p.ultimo_acesso ? '—' : '0')) : '—'}</td>
+        <td data-r="Última sincronização">${p.ultima_sync ? h(horaBrasilia(p.ultima_sync)) : '<span class="quando">nunca sincronizado</span>'}</td>
+      </tr>`).join('') : '<tr><td colspan="6">Nenhum prestador.</td></tr>';
+  }
+
+  window.CFPrestador = { portal, equipe, ativos, abrirResumo, abrirLotes, abrirRecursos };
 })();

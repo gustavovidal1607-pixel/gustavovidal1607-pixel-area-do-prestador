@@ -60,6 +60,7 @@ module.exports = L.rota(async (req, res) => {
     }
     await db.query(`DELETE FROM tentativas_login WHERE login = $1 OR quando < now() - interval '1 day'`, [r.login]);
     await L.abrirSessao(req, res, r.u.id);
+    await db.query(`UPDATE usuarios SET ultimo_acesso = now(), total_acessos = total_acessos + 1 WHERE id = $1`, [r.u.id]);
     return L.responder(res, 200, { usuario: await usuarioPorId(db, r.u.id), direto: L.uploadDireto() });
   }
 

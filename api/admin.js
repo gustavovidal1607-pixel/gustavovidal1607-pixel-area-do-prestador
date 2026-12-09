@@ -34,6 +34,35 @@ module.exports = L.rota(async (req, res) => {
     return L.responder(res, 200, { prestadores, usuarios, eu: u.id, convenios_prestador: L.CONVENIOS_PRESTADOR, tipos_repasse: L.TIPOS_REPASSE });
   }
 
+  // Aba "Prestadores ativos" (Gustavo 09/12/2026): quem já tem login ativo, quem ainda
+  // falta liberar (cadastro + lista PRESTADORES do sync), último acesso e última sincronização.
+  if (req.method === 'GET' && acao === 'ativos'){
+    const cadastrados = await db.query(
+      `SELECT p.id, p.nome, p.ativo,
+              (SELECT max(s.quando) FROM sincronizacoes s WHERE s.prestador_id = p.id) AS ultima_sync,
+              COALESCE((SELECT json_agg(json_build_object('login', u.login, 'nome', u.nome, 'ativo', u.ativo,
+                                                          'ultimo_acesso', u.ultimo_acesso, 'total_acessos', u.total_acessos) ORDER BY u.login)
+                          FROM usuarios u WHERE u.prestador_id = p.id AND u.perfil = 'prestador'), '[]'::json) AS logins
+         FROM prestadores p`
+    );
+    const { lista, extras } = listaDoSync();
+    const chave = n => String(n || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
+    const porNome = new Map(cadastrados.map(p => [chave(p.nome), p]));
+    const naLista = new Set(lista.map(chave));
+    const linhas = cadastrados.map(p => ({ ...p, na_lista_sync: naLista.has(chave(p.nome)) }));
+    lista.forEach(n => { if (!porNome.has(chave(n))) linhas.push({ id: null, nome: n, ativo: false, nao_cadastrado: true, ultima_sync: null, logins: [], na_lista_sync: true }); });
+    linhas.forEach(p => {
+      const ativos = p.logins.filter(x => x.ativo);
+      p.com_acesso = !!p.id && p.ativo && ativos.length > 0;
+      const datas = p.logins.map(x => x.ultimo_acesso).filter(Boolean).sort();
+      p.ultimo_acesso = datas.length ? datas[datas.length - 1] : null;
+      p.total_acessos = p.logins.reduce((s, x) => s + (x.total_acessos || 0), 0);
+      if (extras[chave(p.nome)]) p.junto_de = extras[chave(p.nome)];
+    });
+    linhas.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+    return L.responder(res, 200, { prestadores: linhas, lista_sync: lista.length > 0 });
+  }
+
   if (req.method !== 'POST') return L.responder(res, 405, { erro: 'Método não permitido.' });
   const corpo = await L.lerJson(req);
 
@@ -117,6 +146,27 @@ module.exports = L.rota(async (req, res) => {
 
   return L.responder(res, 400, { erro: 'Ação desconhecida.' });
 });
+
+// Lista PRESTADORES e pastas extras (PASTAS_EXTRAS) do sync/sincronizar.py: é a lista
+// de quem a equipe sincroniza. Pastas extras são médicos que entram dentro de outro
+// prestador (ex.: CARLA MARCELI na PATHOLOGY). Sem o arquivo: listas vazias.
+function listaDoSync(){
+  try {
+    const fonte = require('fs').readFileSync(require('path').join(__dirname, '..', 'sync', 'sincronizar.py'), 'utf8');
+    const bloco = (fonte.match(/^PRESTADORES\s*=\s*\[([\s\S]*?)^\]/m) || [])[1] || '';
+    const lista = [...bloco.replace(/#.*$/gm, '').matchAll(/"([^"]+)"/g)].map(m => m[1]);
+    const extras = {};
+    const ex = (fonte.match(/^PASTAS_EXTRAS\s*=\s*\{([\s\S]*?)^\}/m) || [])[1] || '';
+    ex.replace(/#.*$/gm, '').split(/\n(?=\s{4}")/).forEach(trecho => {
+      const dono = trecho.match(/^\s*"([^"]+)"\s*:\s*\{/);
+      if (!dono) return;
+      [...trecho.slice(dono[0].length).matchAll(/"([^"]+)"\s*:/g)].forEach(m => {
+        extras[m[1].normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim()] = dono[1];
+      });
+    });
+    return { lista, extras };
+  } catch { return { lista: [], extras: {} }; }
+}
 
 // Nome do prestador como nas pastas das planilhas: maiúsculas, um espaço.
 function nomePrestador(v){

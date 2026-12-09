@@ -187,7 +187,7 @@
 
   // ---------------------------------------------------------------- entrada no sistema
   const ABAS = {
-    faturas: [['prestadores', 'Prestadores'], ['acessos', 'Acessos']],
+    faturas: [['prestadores', 'Prestadores'], ['ativos', 'Prestadores ativos'], ['acessos', 'Acessos']],
     prestador: [['painel', 'Painel'], ['faturas', 'Faturas'], ['resumo', 'Resumo'], ['protocolos', 'Protocolos'], ['espelhos', 'Espelhos de pagamento'], ['repasses', 'Repasses']],
   };
 
@@ -273,6 +273,7 @@
       c.innerHTML = `<div class="acessos" id="acessos"><div class="carregando">Carregando…</div></div>`;
       return carregarAcessos();
     }
+    if (estado.aba === 'ativos') return window.CFPrestador.ativos(c);
     return window.CFPrestador.equipe(c);
   }
 

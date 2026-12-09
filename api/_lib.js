@@ -135,6 +135,17 @@ function prepararBanco(){
       usuario_id INT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
       expira_em TIMESTAMPTZ NOT NULL
     )`);
+    // Último acesso e quantas vezes entrou (Gustavo 09/12/2026: aba Prestadores ativos).
+    // Gravado a cada login bem-sucedido (api/auth.js). Quem já tinha sessão aberta antes
+    // da coluna existir ganha o último acesso pela sessão (início = expira_em - HORAS_SESSAO).
+    await db.query(`ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS ultimo_acesso TIMESTAMPTZ`);
+    await db.query(`ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS total_acessos INT NOT NULL DEFAULT 0`);
+    await db.query(
+      `UPDATE usuarios u SET ultimo_acesso = s.inicio
+         FROM (SELECT usuario_id, max(expira_em) - ($1 || ' hours')::interval AS inicio FROM sessoes GROUP BY usuario_id) s
+        WHERE s.usuario_id = u.id AND u.ultimo_acesso IS NULL`,
+      [String(HORAS_SESSAO)]
+    );
     await db.query(`CREATE TABLE IF NOT EXISTS tentativas_login (
       login TEXT NOT NULL,
       quando TIMESTAMPTZ NOT NULL DEFAULT now()
