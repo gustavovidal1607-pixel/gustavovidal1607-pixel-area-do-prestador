@@ -195,6 +195,27 @@ def capas_amil(base, so_prestador=None):
             }
 
 
+def capas_medsenior(base, so_prestador=None):
+    r"""MEDSÊNIOR (Gustavo 09/12/2026): FATURAMENTO\MEDSENIOR\COMP MM.AA\<PRESTADOR> - PROT <n> - dd.mm.aaaa.pdf
+    (recibo de entrega "Aceito" + capa de lote no mesmo PDF)."""
+    pasta = os.path.join(base, "MEDSENIOR")
+    if not os.path.isdir(pasta):
+        return
+    for sub in sorted(os.listdir(pasta)):
+        comp = comp_de_pasta(sub)
+        if not comp:
+            continue
+        for nome in sorted(os.listdir(os.path.join(pasta, sub))):
+            m = re.match(r"(.+?) - PROT (\d+) - (\d{2})\.(\d{2})\.(\d{4})\.pdf$", nome, re.I)
+            if not m:
+                continue
+            yield {
+                "convenio": "MEDSÊNIOR", "competencia": comp, "prestador": m.group(1).strip(), "medico": None,
+                "numero": m.group(2), "data_envio": f"{m.group(5)}-{m.group(4)}-{m.group(3)}", "tipo": "",
+                "caminho": os.path.join(pasta, sub, nome), "origem": f"MEDSENIOR/{sub}/{nome}", "observacao": "",
+            }
+
+
 # ---------------------------------------------------------------- prestador pelo nome do arquivo
 
 def montar_indice(prestadores):
@@ -285,7 +306,7 @@ def main():
     a = ap.parse_args()
 
     capas = []
-    for fn in (capas_bradesco, capas_petrobras, capas_sulamerica, capas_amil):
+    for fn in (capas_bradesco, capas_petrobras, capas_sulamerica, capas_amil, capas_medsenior):
         capas.extend(fn(a.pasta))
     print(f"{len(capas)} capa(s) encontradas em {a.pasta}")
 
