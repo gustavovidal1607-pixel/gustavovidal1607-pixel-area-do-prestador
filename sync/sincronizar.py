@@ -109,6 +109,13 @@ CAMPOS = {
 # A OBSERVAÇÃO da planilha também guarda anotação interna dos robôs ("INCLUÍDO PELO COORDENADOR ...", "BAIXA PELO
 # EXTRATO ...", "CHAMADO ..."): só vai para o portal nas linhas de glosa/recurso (o texto do recurso fica nela).
 STATUS_COM_OBSERVACAO = ("ACATAD", "RECURS", "ATENC", "GLOS", "NEGAD", "PARCIAL")
+
+
+def obs_interna(texto):
+    """Anotação dos robôs na OBSERVAÇÃO (não vai para o prestador): 'PAGO R$ ... - NÃO BAIXADO: ...' (Facial Care),
+    'INCLUÍDO ...', 'BAIXA PELO ...', 'CHAMADO ...', 'Faturado pelo Hospital ...'."""
+    t = sem_acento(texto)
+    return "NAO BAIXADO" in t or t.startswith(("INCLUIDO", "BAIXA PELO", "CHAMADO", "FATURADO PELO"))
 OBRIGATORIOS = ["comp", "guia", "faturado"]
 
 # Fora da Unimed, data do lote no dia 01 é tratada como marcador de mês (não é
@@ -629,7 +636,8 @@ def ler_planilha(caminho, convenio, medico_pasta=None):
                     "data_pagamento_inicial": valor_json(pega("data_pagamento_inicial")),
                     "resposta_operadora": pega("resposta_operadora"),
                     "justificativa": pega("justificativa"),
-                    "observacao": pega("observacao") if sem_acento(pega("status")).startswith(STATUS_COM_OBSERVACAO) else None,
+                    "observacao": pega("observacao") if sem_acento(pega("status")).startswith(STATUS_COM_OBSERVACAO)
+                                  and not obs_interna(pega("observacao")) else None,
                 }
                 # Datas que vieram como texto ficam como texto; o portal entende DD/MM/AAAA.
                 linhas.append({k: (valor_json(v) if not isinstance(v, str) else v.strip()) for k, v in linha.items()})

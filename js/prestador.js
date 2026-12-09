@@ -146,32 +146,44 @@
   }
   // statusPlanilha: etapas da guia pelo STATUS + crítica (MOTIVO DE GLOSA), justificativa e observação da planilha.
   const RECURSO_SP = ['recursado', 'rec_recebido', 'rec_negado'];
+  // Cada etapa: { r: rótulo (negrito), t: texto, c: classe }. Gustavo 09/12: vai numa linha logo abaixo da guia.
   function historicoStatus(l, sp){
     const etapas = [], glo = Math.max(Number(l.glosado) || 0, 0);
     const em = d => d ? ` em ${dataBR(d)}` : '';
-    if ((sp === 'pago' || sp === 'parcial' || sp === 'rec_recebido') && l.data_pagamento)
-      etapas.push({ t: `Pago ${dinheiro(l.recebido)}${em(l.data_pagamento)}`, c: sp === 'rec_recebido' ? 'pos' : '' });
-    if (['acatada', 'analise', 'parcial', 'glosado'].concat(RECURSO_SP).includes(sp) && (glo >= 0.005 || l.motivo_glosa)){
-      etapas.push({ t: `Glosado${glo >= 0.005 ? ` ${dinheiro(glo)}` : ''}${em(sp === 'rec_recebido' ? l.data_pagamento_inicial : l.data_pagamento)}` });
-      if (l.motivo_glosa) etapas.push({ t: `Crítica: ${l.motivo_glosa}`, c: 'motivo' });
-    }
-    if (sp === 'acatada') etapas.push({ t: 'Acatado: glosa aceita, sem recurso' });
-    if (sp === 'analise') etapas.push({ t: 'Em análise para recurso' });
-    if (RECURSO_SP.includes(sp)) etapas.push({ t: `Recursado${em(l.recurso_data)}${l.recurso_protocolo ? ` · protocolo ${l.recurso_protocolo}` : ''}` });
-    if (l.justificativa) etapas.push({ t: `${sp === 'acatada' ? 'Por que foi acatado' : RECURSO_SP.includes(sp) ? 'Recurso' : 'Justificativa'}: ${l.justificativa}` });
-    if (l.observacao) etapas.push({ t: `${RECURSO_SP.includes(sp) && !l.justificativa ? 'Recurso' : 'Observação'}: ${l.observacao}` });
-    if (sp === 'recursado') etapas.push({ t: 'Aguardando resposta do convênio' });
-    if (sp === 'rec_negado') etapas.push({ t: 'Recurso negado', c: 'neg' });
-    if (l.resposta_operadora) etapas.push({ t: `Resposta do convênio: ${l.resposta_operadora}`, c: 'motivo' });
+    const recurso = RECURSO_SP.includes(sp);
+    // linha baixada como recurso (RECURSO RECEBIDO/NEGADO): a glosa foi no pagamento inicial, a resposta na DATA PAGAMENTO
+    const dGlosa = recurso && l.data_pagamento_inicial ? l.data_pagamento_inicial : (sp === 'recursado' || !recurso ? l.data_pagamento : null);
+    if (sp === 'parcial' && l.data_pagamento) etapas.push({ r: 'Pago', t: `${dinheiro(l.recebido)}${em(l.data_pagamento)}` });
+    if (['acatada', 'analise', 'parcial', 'glosado'].concat(RECURSO_SP).includes(sp) && (glo >= 0.005 || l.motivo_glosa || recurso))
+      // recurso recebido: a glosa original = o que voltou no recurso (a planilha zera o glosado na baixa)
+      etapas.push({ r: 'Glosado', t: `${(g => g >= 0.005 ? dinheiro(g) : '')(glo >= 0.005 ? glo : sp === 'rec_recebido' ? Math.max(Number(l.recebido) || 0, 0) : 0)}${em(dGlosa)}`.trim() });
+    if (l.motivo_glosa) etapas.push({ r: 'Crítica', t: l.motivo_glosa, c: 'motivo' });
+    if (sp === 'acatada') etapas.push({ r: 'Acatado', t: 'glosa aceita, sem recurso' });
+    if (sp === 'analise') etapas.push({ r: 'Em análise', t: 'para recurso' });
+    if (recurso && (l.recurso_data || l.recurso_protocolo)) etapas.push({ r: 'Recursado', t: `${l.recurso_data ? dataBR(l.recurso_data) : ''}${l.recurso_protocolo ? ` · protocolo ${l.recurso_protocolo}` : ''}`.trim() });
+    if (l.justificativa) etapas.push({ r: sp === 'acatada' ? 'Por que foi acatado' : recurso ? 'Recurso' : 'Justificativa', t: l.justificativa });
+    if (l.observacao) etapas.push({ r: recurso && !l.justificativa ? 'Recurso' : 'Observação', t: l.observacao });
+    if (sp === 'recursado') etapas.push({ r: 'Resposta', t: 'aguardando o convênio' });
+    if (sp === 'rec_recebido') etapas.push({ r: 'Recurso recebido', t: `${dinheiro(l.recebido)}${em(l.data_pagamento)}`, c: 'pos' });
+    if (sp === 'rec_negado') etapas.push({ r: 'Recurso negado', t: em(l.data_pagamento).trim(), c: 'neg' });
+    if (l.resposta_operadora) etapas.push({ r: 'Resposta do convênio', t: l.resposta_operadora, c: 'motivo' });
     return etapas;
+  }
+  // Linha logo abaixo da guia, na largura toda da tabela, texto corrido (statusPlanilha — Gustavo 09/12).
+  function linhaDetalheGuia(l, colunas){
+    const sp = statusDaLinha(l);
+    if (!sp || sp === 'pago' || sp === 'aguardando' || sp === 'repasse') return '';
+    const e = historicoStatus(l, sp);
+    if (!e.length) return '';
+    return `
+                <tr class="lt-obs"><td colspan="${colunas}"><div class="lt-obs-txt">${e.map(x => `<span class="${x.c || ''}"><b>${h(x.r)}${x.t ? ':' : ''}</b>${x.t ? ` ${h(x.t)}` : ''}</span>`).join('<i aria-hidden="true"> · </i>')}</div></td></tr>`;
   }
   function historicoHtml(l){
     const sp = OPC().statusPlanilha ? statusDaLinha(l) : null;
     if (sp){
       const e = historicoStatus(l, sp);
       if (!e.length) return '';
-      if (e.length === 1 && !e[0].c) return `<small class="quando bloco">${h(e[0].t)}</small>`;
-      return `<ol class="historico">${e.map(x => `<li class="${x.c || ''}">${h(x.t)}</li>`).join('')}</ol>`;
+      return `<ol class="historico">${e.map(x => `<li class="${x.c || ''}">${h(x.r)}${x.t ? `: ${h(x.t)}` : ''}</li>`).join('')}</ol>`;
     }
     const e = historicoLinha(l);
     if (!e.length) return '';
@@ -663,8 +675,8 @@
                   <td class="num" data-r="Faturado">${dinheiro(l.faturado)}</td>
                   <td class="num" data-r="Recebido">${l.recebido === null ? '—' : dinheiro(l.recebido)}</td>
                   <td class="num" data-r="Glosado">${l.glosado === null ? '—' : dinheiro(Math.max(0, l.glosado))}</td>
-                  <td data-r="Situação">${selo(sitLinha(l))}${historicoHtml(l)}</td>
-                </tr>`).join('')}
+                  <td data-r="Situação">${selo(sitLinha(l))}${OPC().statusPlanilha ? '' : historicoHtml(l)}</td>
+                </tr>${OPC().statusPlanilha ? linhaDetalheGuia(l, 11) : ''}`).join('')}
               </tbody>
             </table>
             </div>

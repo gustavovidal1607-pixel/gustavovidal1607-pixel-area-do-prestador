@@ -553,6 +553,16 @@ button.lote-cabeca:focus-visible{outline:2px solid var(--azul); outline-offset:-
 .sit.acatada{background:#ECEFF3; color:#4A5868;}
 .sit.recursado{background:#ECE8FB; color:#4B3A9A;}   /* statusPlanilha (OXIGENIO 09/12): Recursado */
 .tabela-lotes .lt-sit .sit{margin:1px 2px 1px 0;}
+/* statusPlanilha (Gustavo 09/12): detalhe da guia numa linha logo abaixo, largura toda, texto corrido */
+.lt-guias tr.lt-obs td{padding:2px 10px 8px 22px; font-size:12px; line-height:1.45; color:var(--cinza); white-space:normal; border-top:0; background:#FAFBFC;}
+.lt-guias tr.lt-obs b{font-weight:600; color:#334155;}
+.lt-guias tr.lt-obs i{font-style:normal; color:#B9C7D8;}
+.lt-guias tr.lt-obs .motivo b,.lt-guias tr.lt-obs .motivo{color:#9A4D0C;}
+.lt-guias tr.lt-obs span{display:inline; margin:0; max-width:none; font-size:12px;}
+/* o texto quebra na largura visível (a tabela das guias pode ser mais larga que a tela) */
+.lt-guias tr.lt-obs .lt-obs-txt{position:sticky; left:22px; max-width:calc(100vw - 140px);}
+.lt-guias tr.lt-obs .neg,.lt-guias tr.lt-obs .neg b{color:#B3261E;}
+.lt-guias tr.lt-obs .pos,.lt-guias tr.lt-obs .pos b{color:#1B6B42;}
 /* histórico da guia na coluna Situação (Faturas) */
 .historico{list-style:none; margin:5px 0 0; padding:0 0 0 12px; border-left:2px solid var(--linha); font-size:12px; color:var(--cinza); max-width:300px;}
 .historico li{position:relative; padding:1px 0 2px;}
