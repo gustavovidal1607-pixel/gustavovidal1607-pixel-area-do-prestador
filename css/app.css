@@ -551,6 +551,8 @@ button.lote-cabeca:focus-visible{outline:2px solid var(--azul); outline-offset:-
 .sit.analise{background:#FFF1DF; color:#8A4B0F; white-space:normal;}
 .sit-lote.negado{background:var(--erro-claro); color:var(--erro);}
 .sit.acatada{background:#ECEFF3; color:#4A5868;}
+.sit.recursado{background:#ECE8FB; color:#4B3A9A;}   /* statusPlanilha (OXIGENIO 09/12): Recursado */
+.tabela-lotes .lt-sit .sit{margin:1px 2px 1px 0;}
 /* histórico da guia na coluna Situação (Faturas) */
 .historico{list-style:none; margin:5px 0 0; padding:0 0 0 12px; border-left:2px solid var(--linha); font-size:12px; color:var(--cinza); max-width:300px;}
 .historico li{position:relative; padding:1px 0 2px;}

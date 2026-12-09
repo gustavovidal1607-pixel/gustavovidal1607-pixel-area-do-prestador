@@ -75,7 +75,7 @@ module.exports = L.rota(async (req, res) => {
 
   const colunas = ['previsao_pagamento', 'convenio', 'operadora', 'competencia', 'lote', 'data_lote', 'tipo', 'tipo_original', 'paciente', 'carteirinha', 'guia', 'senha', 'data', 'grau',
     'codigo', 'procedimento', 'qtd', 'faturado', 'recebido', 'glosado', 'data_pagamento', 'status', 'situacao', 'motivo_glosa', 'medico',
-    'status_inicial', 'data_pagamento_inicial', 'recurso_recursado', 'recurso_acatado', 'recurso_data', 'recurso_protocolo', 'resposta_operadora'];
+    'status_inicial', 'data_pagamento_inicial', 'recurso_recursado', 'recurso_acatado', 'recurso_data', 'recurso_protocolo', 'resposta_operadora', 'justificativa', 'observacao'];
   const tipos = { previsao_pagamento: 'date', data_lote: 'date', data: 'date', data_pagamento: 'date', qtd: 'numeric', faturado: 'numeric', recebido: 'numeric', glosado: 'numeric',
     data_pagamento_inicial: 'date', recurso_recursado: 'numeric', recurso_acatado: 'numeric', recurso_data: 'date' };
   const definicao = colunas.map(c => `${c} ${tipos[c] || 'text'}`).join(', ');
@@ -288,5 +288,8 @@ function normalizar(x, fonte){
     recurso_data: dataDoRecurso(x.status) || dataDoRecurso(x.status_inicial) || data(x.recurso_data),
     recurso_protocolo: texto(x.recurso_protocolo, 30),
     resposta_operadora: texto(x.resposta_operadora, 500),
+    // Gustavo 09/12/2026: justificativa da glosa/recurso e observação (o sync só manda a observação nas linhas de glosa/recurso).
+    justificativa: texto(x.justificativa, 1000),
+    observacao: texto(x.observacao, 1000),
   };
 }

@@ -35,6 +35,9 @@
     rec_recebido: { nome: 'Recurso recebido', classe: 'pago' },
     rec_parcial: { nome: 'Recurso aceito em parte', classe: 'parcial' },
     rec_a_receber: { nome: 'Recurso acatado, a receber', classe: 'aguardando' },
+    // Opção statusPlanilha (Gustavo 09/12, OXIGENIO): situação = STATUS da planilha.
+    recursado: { nome: 'Recursado', classe: 'recursado' },
+    repasse: { nome: 'Aguardando repasse', classe: 'aguardando' },
   };
   // Situação mostrada na linha (selo): a calculada pelos valores, refinada pelo STATUS da planilha —
   // ATENÇÃO = em análise para recurso; ACATADO = glosa acatada; recurso (RECURSADO DIA ..., RECURSO
@@ -72,7 +75,29 @@
   const prazoResposta = c => { const m = /resposta at[ée] (\d{2}\/\d{2}\/\d{4})/i.exec((c && c.situacao) || ''); return m ? m[1] : ''; };
   const chamadoDaLinha = l => l.situacao === 'aguardando' && l.chamado && l.chamado.numero
     ? { nome: `Chamado aberto nº ${l.chamado.numero}${prazoResposta(l.chamado) ? ` · previsão de resposta ${prazoResposta(l.chamado)}` : ''}`, classe: 'chamado' } : null;
+  // Opção statusPlanilha (Gustavo 09/12/2026, OXIGENIO): "o status que está na planilha é o que tem que estar no
+  // sistema". Cada STATUS vira uma situação (chave de SITUACOES); STATUS vazio/desconhecido = a situação calculada.
+  //   RECEBIDO/PAGO = Pago · FATURADO/ENVIADO/AGUARDANDO = Aguardando pagamento · AGUARDANDO REPASSE = Aguardando repasse
+  //   ACATADO = Acatado · RECURSADO (DIA dd/mm/aaaa) = Recursado · ATENÇÃO/RECURSO PRONTO = Glosa em análise
+  //   RECURSO RECEBIDO = Recurso recebido · RECURSO NEGADO = Recurso negado · PARCIAL = Parcial · GLOSADO = Glosado
+  function statusDaLinha(l){
+    const st = semAcentoSt(l.status);
+    if (!st) return null;
+    if (st.startsWith('RECURSO RECEBIDO')) return 'rec_recebido';
+    if (st.startsWith('RECURSO NEGADO')) return 'rec_negado';
+    if (st.startsWith('RECURSO PRONTO') || st.startsWith('ATENCAO')) return 'analise';
+    if (st.startsWith('RECURSAD')) return 'recursado';
+    if (st.startsWith('ACATAD')) return 'acatada';
+    if (st.startsWith('AGUARDANDO REPASSE')) return 'repasse';
+    if (st.startsWith('FATURAD') || st.startsWith('AGUARDANDO') || st.startsWith('ENVIAD')) return 'aguardando';
+    if (st.startsWith('RECEBID') || st.startsWith('PAGO')) return 'pago';
+    if (st.startsWith('PARCIAL')) return 'parcial';
+    if (st.startsWith('GLOSAD') || st.startsWith('NEGAD')) return 'glosado';
+    return null;
+  }
   const sitLinha = l => {
+    const sp = OPC().statusPlanilha ? statusDaLinha(l) : null;
+    if (sp) return sp === 'aguardando' ? (chamadoDaLinha({ ...l, situacao: 'aguardando' }) || sp) : sp;
     const ch = chamadoDaLinha(l);
     if (ch) return ch;
     const o = OPC(), r = recursoDaLinha(l);
@@ -119,7 +144,35 @@
     resposta();
     return etapas;
   }
+  // statusPlanilha: etapas da guia pelo STATUS + crítica (MOTIVO DE GLOSA), justificativa e observação da planilha.
+  const RECURSO_SP = ['recursado', 'rec_recebido', 'rec_negado'];
+  function historicoStatus(l, sp){
+    const etapas = [], glo = Math.max(Number(l.glosado) || 0, 0);
+    const em = d => d ? ` em ${dataBR(d)}` : '';
+    if ((sp === 'pago' || sp === 'parcial' || sp === 'rec_recebido') && l.data_pagamento)
+      etapas.push({ t: `Pago ${dinheiro(l.recebido)}${em(l.data_pagamento)}`, c: sp === 'rec_recebido' ? 'pos' : '' });
+    if (['acatada', 'analise', 'parcial', 'glosado'].concat(RECURSO_SP).includes(sp) && (glo >= 0.005 || l.motivo_glosa)){
+      etapas.push({ t: `Glosado${glo >= 0.005 ? ` ${dinheiro(glo)}` : ''}${em(sp === 'rec_recebido' ? l.data_pagamento_inicial : l.data_pagamento)}` });
+      if (l.motivo_glosa) etapas.push({ t: `Crítica: ${l.motivo_glosa}`, c: 'motivo' });
+    }
+    if (sp === 'acatada') etapas.push({ t: 'Acatado: glosa aceita, sem recurso' });
+    if (sp === 'analise') etapas.push({ t: 'Em análise para recurso' });
+    if (RECURSO_SP.includes(sp)) etapas.push({ t: `Recursado${em(l.recurso_data)}${l.recurso_protocolo ? ` · protocolo ${l.recurso_protocolo}` : ''}` });
+    if (l.justificativa) etapas.push({ t: `${sp === 'acatada' ? 'Por que foi acatado' : RECURSO_SP.includes(sp) ? 'Recurso' : 'Justificativa'}: ${l.justificativa}` });
+    if (l.observacao) etapas.push({ t: `${RECURSO_SP.includes(sp) && !l.justificativa ? 'Recurso' : 'Observação'}: ${l.observacao}` });
+    if (sp === 'recursado') etapas.push({ t: 'Aguardando resposta do convênio' });
+    if (sp === 'rec_negado') etapas.push({ t: 'Recurso negado', c: 'neg' });
+    if (l.resposta_operadora) etapas.push({ t: `Resposta do convênio: ${l.resposta_operadora}`, c: 'motivo' });
+    return etapas;
+  }
   function historicoHtml(l){
+    const sp = OPC().statusPlanilha ? statusDaLinha(l) : null;
+    if (sp){
+      const e = historicoStatus(l, sp);
+      if (!e.length) return '';
+      if (e.length === 1 && !e[0].c) return `<small class="quando bloco">${h(e[0].t)}</small>`;
+      return `<ol class="historico">${e.map(x => `<li class="${x.c || ''}">${h(x.t)}</li>`).join('')}</ol>`;
+    }
     const e = historicoLinha(l);
     if (!e.length) return '';
     if (!OPC().historicoGuia || !recursoDaLinha(l)) return e.map(x => x.c === 'motivo' ? `<small class="motivo">${h(x.t)}</small>` : `<small class="quando bloco">${h(x.t)}</small>`).join('');
@@ -467,7 +520,9 @@
           <div class="pasta-resumo" id="fat-resumo"></div>
           <div class="pasta-filtros">
             <div class="segmento rolavel" role="group" aria-label="Situação">
-              ${[['', 'Todas'], ['pago', 'Pagas'], ['parcial', 'Parciais'], ['glosado', 'Glosadas'], ...(OPC().atencaoEmAnalise ? [['analise', 'Em análise p/ recurso']] : []), ['aguardando', 'Aguardando']].map(([v, n]) =>
+              ${(OPC().statusPlanilha
+                ? [['', 'Todas'], ['pago', 'Pagas'], ['aguardando', 'Aguardando'], ['recursado', 'Recursadas'], ['acatada', 'Acatadas'], ['analise', 'Em análise'], ['glosado', 'Glosadas']]
+                : [['', 'Todas'], ['pago', 'Pagas'], ['parcial', 'Parciais'], ['glosado', 'Glosadas'], ...(OPC().atencaoEmAnalise ? [['analise', 'Em análise p/ recurso']] : []), ['aguardando', 'Aguardando']]).map(([v, n]) =>
                 `<button type="button" data-sit="${v}" aria-pressed="${P.filtroSit === v}">${n}</button>`).join('')}
             </div>
             <input type="search" id="fat-busca" placeholder="Buscar paciente ou guia" value="${h(P.busca)}" aria-label="Buscar paciente ou guia">
@@ -503,7 +558,8 @@
     const fonte = P.comp ? (P.faturas[P.comp] || []) : competencias().flatMap(c => (P.faturas[c] || []).map(l => ({ ...l, competencia: c })));
     const todas = fonte.filter(l => !P.convenio || l.convenio === P.convenio);
     const b = P.busca.trim().toUpperCase();
-    const lista = todas.filter(l => (!P.filtroSit || l.situacao === P.filtroSit || sitLinha(l) === P.filtroSit)
+    const chaveFiltro = l => OPC().statusPlanilha && statusDaLinha(l);   // statusPlanilha: filtra pelo STATUS
+    const lista = todas.filter(l => (!P.filtroSit || (chaveFiltro(l) ? chaveFiltro(l) === P.filtroSit : (l.situacao === P.filtroSit || sitLinha(l) === P.filtroSit)))
       && (!b || String(l.paciente || '').toUpperCase().includes(b) || String(l.guia || '').includes(b)));
     const t = somar(todas.map(l => ({ faturado: l.faturado, recebido: l.recebido, glosado: Math.max(0, l.glosado || 0), a_receber: l.situacao === 'aguardando' ? l.faturado : 0 })));
     const guias = new Set(todas.map(l => `${l.convenio}|${l.guia}`)).size;
@@ -629,7 +685,7 @@
               <td class="num" data-r="Faturado">${dinheiro(t.faturado)}</td>
               <td class="num" data-r="Recebido">${dinheiro(t.recebido)}</td>
               <td class="num" data-r="Glosado">${dinheiro(t.glosado)}</td>
-              <td data-r="Situação" class="lt-sit">${selo(situacaoLote(g.linhas))} <small class="quando">${situacaoHtml(g.convenio, situacaoLinhas(g.linhas))}</small></td>
+              <td data-r="Situação" class="lt-sit">${OPC().statusPlanilha ? partesLoteStatus(g).map(selo).join(' ') : `${selo(situacaoLote(g.linhas))} <small class="quando">${situacaoHtml(g.convenio, situacaoLinhas(g.linhas))}</small>`}</td>
             </tr>
             ${aberto ? detalhe(g) : ''}
           </tbody>`;
@@ -653,6 +709,43 @@
     };
     alvo.onclick = ev => { const tr = ev.target.closest('.lt-linha'); if (tr) alternar(tr); };
     alvo.onkeydown = ev => { const tr = ev.target.closest('.lt-linha'); if (tr && (ev.key === 'Enter' || ev.key === ' ')){ ev.preventDefault(); alternar(tr); } };
+  }
+
+  // statusPlanilha (Gustavo 09/12): situação do lote = composição dos STATUS das guias, nesta ordem:
+  // "Pago em dd/mm/aaaa" · Aguardando (previsão ou chamado) · Aguardando repasse · Recursado R$ X em dd/mm/aaaa ·
+  // Glosa em análise R$ X · Acatado R$ X · Recurso recebido R$ X · Recurso negado R$ X · Parcial · Glosado R$ X.
+  function partesLoteStatus(g){
+    const por = {};
+    g.linhas.forEach(l => { const k = statusDaLinha(l) || l.situacao; (por[k] = por[k] || []).push(l); });
+    const misto = Object.keys(por).length > 1;
+    const soma = (ls, c) => ls.reduce((s, l) => s + Math.max(Number(l[c]) || 0, 0), 0);
+    const datas = (ls, c) => ls.map(l => l[c]).filter(Boolean).sort();
+    const quando = ds => !ds.length ? '' : ds[0] === ds[ds.length - 1] ? ` em ${dataBR(ds[0])}` : ` em ${ddmm(ds[0])} a ${dataBR(ds[ds.length - 1])}`;
+    const val = v => v >= 0.005 ? ` ${dinheiro(v)}` : '';
+    const out = [];
+    if (por.pago) out.push({ nome: `Pago${quando(datas(por.pago, 'data_pagamento'))}`, classe: 'pago' });
+    if (por.aguardando){
+      const lc = por.aguardando.find(l => chamadoDaLinha({ ...l, situacao: 'aguardando' }));
+      if (lc){
+        const c = lc.chamado;
+        out.push({ nome: `Chamado aberto nº ${c.numero}${c.aberto_em ? ` · ${dataBR(c.aberto_em)}` : ''}${prazoResposta(c) ? ` · previsão de resposta ${prazoResposta(c)}` : ''}`, classe: 'chamado' });
+      } else {
+        const prev = datas(por.aguardando, 'previsao').pop();
+        out.push({ nome: `Aguardando pagamento${misto ? val(soma(por.aguardando, 'faturado')) : ''}${prev ? ` ${/^BRADESCO/i.test(g.convenio || '') ? 'até' : 'dia'} ${dataBR(prev)}` : ''}`, classe: 'aguardando' });
+      }
+    }
+    if (por.repasse) out.push({ nome: `Aguardando repasse${misto ? val(soma(por.repasse, 'faturado')) : ''}`, classe: 'aguardando' });
+    if (por.recursado){
+      const d = datas(por.recursado, 'recurso_data').pop();
+      out.push({ nome: `Recursado${val(soma(por.recursado, 'glosado'))}${d ? ` em ${dataBR(d)}` : ''}`, classe: 'recursado' });
+    }
+    if (por.analise) out.push({ nome: `Glosa em análise${val(soma(por.analise, 'glosado'))}`, classe: 'analise' });
+    if (por.acatada) out.push({ nome: `Acatado${val(soma(por.acatada, 'glosado'))}`, classe: 'acatada' });
+    if (por.rec_recebido) out.push({ nome: `Recurso recebido${val(soma(por.rec_recebido, 'recebido'))}`, classe: 'pago' });
+    if (por.rec_negado) out.push({ nome: `Recurso negado${val(soma(por.rec_negado, 'glosado'))}`, classe: 'glosado' });
+    if (por.parcial) out.push({ nome: `Parcial${val(soma(por.parcial, 'glosado'))}`, classe: 'parcial' });
+    if (por.glosado) out.push({ nome: `Glosado${val(soma(por.glosado, 'glosado'))}`, classe: 'glosado' });
+    return out;
   }
 
   // Lote sempre aberto (como era antes de 26/11), para quem não tem a opção lotesFechados.

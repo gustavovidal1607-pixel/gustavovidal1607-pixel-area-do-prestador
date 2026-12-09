@@ -102,7 +102,13 @@ CAMPOS = {
     "data_pagamento_inicial": ["DATA DO PAGAMENTO INICIAL"],
     # Resposta do recurso escrita na planilha (aba Recursos do portal: por que o recurso foi negado).
     "resposta_operadora": ["RESPOSTA DA OPERADORA"],
+    # Gustavo 09/12/2026 (OXIGENIO, status da planilha manda): justificativa da glosa / do recurso e observação.
+    "justificativa": ["JUSTIFICATIVA DE GLOSA", "JUSTIFICATIVA"],
+    "observacao": ["OBSERVACAO", "OBSERVACOES"],
 }
+# A OBSERVAÇÃO da planilha também guarda anotação interna dos robôs ("INCLUÍDO PELO COORDENADOR ...", "BAIXA PELO
+# EXTRATO ...", "CHAMADO ..."): só vai para o portal nas linhas de glosa/recurso (o texto do recurso fica nela).
+STATUS_COM_OBSERVACAO = ("ACATAD", "RECURS", "ATENC", "GLOS", "NEGAD", "PARCIAL")
 OBRIGATORIOS = ["comp", "guia", "faturado"]
 
 # Fora da Unimed, data do lote no dia 01 é tratada como marcador de mês (não é
@@ -622,6 +628,8 @@ def ler_planilha(caminho, convenio, medico_pasta=None):
                     "status_inicial": pega("status_inicial"),
                     "data_pagamento_inicial": valor_json(pega("data_pagamento_inicial")),
                     "resposta_operadora": pega("resposta_operadora"),
+                    "justificativa": pega("justificativa"),
+                    "observacao": pega("observacao") if sem_acento(pega("status")).startswith(STATUS_COM_OBSERVACAO) else None,
                 }
                 # Datas que vieram como texto ficam como texto; o portal entende DD/MM/AAAA.
                 linhas.append({k: (valor_json(v) if not isinstance(v, str) else v.strip()) for k, v in linha.items()})

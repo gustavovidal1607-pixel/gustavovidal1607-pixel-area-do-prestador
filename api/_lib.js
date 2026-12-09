@@ -42,7 +42,7 @@ const PERSONALIZACAO = {
   'INTEGRADA INFANTIL': { abaRecursos: true, lotesFechados: true, atencaoEmAnalise: true, historicoGuia: true, seloLoteRecurso: true, acatadoComoAcatado: true, cartoesRecursoClicaveis: true },   // Gustavo 26/11
   'MARCELO RAPOSO': { faturasPorConvenio: true },   // Gustavo 03/12 (Unimed Macaé / Intercâmbio separadas no sync)
   'NILTON': { faturasPorConvenio: true },           // Gustavo 03/12
-  'OXIGENIO': { lotesTabela: true },               // Gustavo 09/12: lote = uma linha clicável
+  'OXIGENIO': { lotesTabela: true, statusPlanilha: true },   // Gustavo 09/12: lote = uma linha clicável; STATUS da planilha manda
 };
 const opcoesPrestador = nome => ({ ...(PERSONALIZACAO[String(nome || '').trim().toUpperCase()] || {}) });
 const abasExtras = nome => (ABAS_EXCLUSIVAS[String(nome || '').trim().toUpperCase()] || [])
@@ -204,6 +204,9 @@ function prepararBanco(){
     await db.query(`ALTER TABLE producao ADD COLUMN IF NOT EXISTS resposta_operadora TEXT`);
     await db.query(`ALTER TABLE producao ADD COLUMN IF NOT EXISTS carteirinha TEXT`);   // Gustavo 03/12: carteirinha em Faturas
     await db.query(`ALTER TABLE producao ADD COLUMN IF NOT EXISTS senha TEXT`);   // Gustavo 09/12: senha da guia em Faturas
+    // Gustavo 09/12: status da planilha manda (OXIGENIO) — crítica + justificativa + observação no lote aberto
+    await db.query(`ALTER TABLE producao ADD COLUMN IF NOT EXISTS justificativa TEXT`);
+    await db.query(`ALTER TABLE producao ADD COLUMN IF NOT EXISTS observacao TEXT`);
     await db.query(`CREATE TABLE IF NOT EXISTS sincronizacoes (
       prestador_id INT NOT NULL REFERENCES prestadores(id) ON DELETE CASCADE,
       convenio TEXT NOT NULL,

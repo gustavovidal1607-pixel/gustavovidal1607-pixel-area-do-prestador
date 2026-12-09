@@ -140,7 +140,7 @@ module.exports = L.rota(async (req, res) => {
               -- histórico da guia (recurso / glosa acatada) na coluna Situação — Gustavo 26/11
               status_inicial, to_char(data_pagamento_inicial, 'YYYY-MM-DD') AS data_pagamento_inicial,
               recurso_recursado::float8 AS recurso_recursado, recurso_acatado::float8 AS recurso_acatado,
-              to_char(recurso_data, 'YYYY-MM-DD') AS recurso_data, recurso_protocolo, resposta_operadora,
+              to_char(recurso_data, 'YYYY-MM-DD') AS recurso_data, recurso_protocolo, resposta_operadora, justificativa, observacao,
               -- chamado aberto no Bradesco para o lote (Willian 26-27/11): nº, data e se a guia está entre as pendentes
               (SELECT json_build_object('numero', c.chamado, 'aberto_em', to_char(c.aberto_em, 'YYYY-MM-DD'), 'situacao', c.situacao,
                       'guia_pendente', jsonb_array_length(c.guias_pendentes) = 0 OR c.guias_pendentes @> jsonb_build_array(producao.guia))
