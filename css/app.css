@@ -532,6 +532,21 @@ button.lote-cabeca:focus-visible{outline:2px solid var(--azul); outline-offset:-
 .lote-tot b.neg{color:#B3261E;}
 .lote-tot small{font-size:11.5px;}
 .rc-data{font:600 14.5px var(--fonte-titulo);}
+/* Gustavo 09/12 (opção lotesTabela, OXIGENIO): cada lote = uma linha fechada; clicar abre as guias embaixo */
+.tabela-lotes thead th:nth-child(n+6):nth-child(-n+9){text-align:right;}
+.tabela-lotes .lt-linha{cursor:pointer;}
+.tabela-lotes .lt-linha:hover{background:#EDF3F9;}
+.tabela-lotes .lt-linha:focus-visible{outline:2px solid var(--azul); outline-offset:-2px;}
+.tabela-lotes .lt-linha td{vertical-align:middle; white-space:nowrap;}
+.tabela-lotes .lt-lote.aberto .lt-linha{background:#F6F9FC; font-weight:600;}
+.tabela-lotes .lt-sit small{display:block; font-weight:400; margin-top:2px;}
+.tabela-lotes .seta{display:inline-block; width:0; height:0; margin-right:6px; border-style:solid; border-width:5px 0 5px 7px; border-color:transparent transparent transparent var(--cinza); transition:transform .15s;}
+.tabela-lotes .lt-lote.aberto .seta{transform:rotate(90deg);}
+.tabela-lotes .lt-detalhe > td{padding:0 0 12px 22px; background:#F6F9FC; border-bottom:2px solid var(--linha);}
+.tabela-lotes .lt-guias{background:#fff; font-size:13px;}
+.tabela-lotes .lt-guias th,.tabela-lotes .lt-guias td{padding:6px 10px;}
+.tabela-lotes .lt-guias thead th:nth-child(n+7):nth-child(-n+10){text-align:right;}
+.tabela-lotes .lt-guias thead th:last-child{text-align:left;}
 .sit.analise{background:#FFF1DF; color:#8A4B0F; white-space:normal;}
 .sit-lote.negado{background:var(--erro-claro); color:var(--erro);}
 .sit.acatada{background:#ECEFF3; color:#4A5868;}
@@ -698,6 +713,9 @@ body.com-resumo{overflow:hidden;}
   .cartoes-mobile td[data-r]::before{content:attr(data-r); display:block; font:600 11px var(--fonte-titulo); text-transform:uppercase; letter-spacing:.04em; color:var(--cinza);}
   .tabela-valores tr.total{background:#FAFCFE;}
   .tabela-faturas .c-proc{grid-column:1 / -1; min-width:0;}
+  .tabela-lotes .lt-detalhe{display:block; padding:0;}
+  .tabela-lotes .lt-detalhe > td{grid-column:1 / -1; padding:0 0 8px 10px !important;}
+  .tabela-lotes .lt-linha td{white-space:normal;}
   .tabela-faturas td[data-r="Situação"]{grid-column:1 / -1;}
   .tabela-faturas td[data-r="Código"]{display:none;}
   .motivo{max-width:none;}

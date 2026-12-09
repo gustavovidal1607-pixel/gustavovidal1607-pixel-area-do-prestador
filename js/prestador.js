@@ -122,7 +122,7 @@
     if (!OPC().historicoGuia || !recursoDaLinha(l)) return e.map(x => x.c === 'motivo' ? `<small class="motivo">${h(x.t)}</small>` : `<small class="quando bloco">${h(x.t)}</small>`).join('');
     return `<ol class="historico">${e.map(x => `<li class="${x.c || ''}">${h(x.t)}</li>`).join('')}</ol>`;
   }
-  const TIPO_NOME = { 'CONSULTA': 'Consulta', 'SADT': 'SADT', 'HONORÁRIO': 'Honorário (GIH)' };
+  const TIPO_NOME = { 'CONSULTA': 'Consulta', 'SADT': 'SADT', 'HONORÁRIO': 'Honorário (GIH)', 'INTERNAÇÃO': 'Internação', 'OUTROS': 'Outros' };
   const tipoNome = t => TIPO_NOME[t] || t;
   // Faturas por convênio (opção faturasPorConvenio): ordem dos convênios no mês e dos tipos dentro do convênio.
   const ORDEM_CONVENIO = ['MACAÉ', 'INTERC', 'NACIONAL'];
@@ -516,7 +516,8 @@
     const grupos = [];
     const idx = {};
     lista.forEach(l => {
-      const k = `${l.competencia || P.comp}|${l.convenio}|${porConv ? '' : (l.lote || '')}`;
+      // lotesTabela (Gustavo 09/12): linha sem nº de lote (ex.: Petrobras da Oxigênio) separa pela data do lote.
+      const k = `${l.competencia || P.comp}|${l.convenio}|${porConv ? '' : (l.lote || (OPC().lotesTabela ? `@${l.data_lote || ''}` : ''))}`;
       if (!idx[k]){ idx[k] = { competencia: l.competencia || P.comp, convenio: l.convenio, lote: porConv ? null : l.lote, data_lote: porConv ? null : l.data_lote, semLote: porConv, linhas: [] }; grupos.push(idx[k]); }
       idx[k].linhas.push(l);
     });
@@ -533,6 +534,7 @@
     // Com busca de paciente/guia os lotes abrem sozinhos (para ver a guia achada).
     const abrirTodos = !!b;
     const dicaAbrir = porConv ? 'Abrir e ver os atendimentos' : 'Abrir o lote e ver as guias', dicaFechar = porConv ? 'Fechar' : 'Fechar o lote';
+    if (OPC().lotesTabela && !porConv) return tabelaDeLotes(grupos, alvo, abrirTodos);
     if (!OPC().lotesFechados && !porConv){ alvo.onclick = null; alvo.innerHTML = grupos.map(loteAberto).join(''); return; }
     alvo.innerHTML = grupos.map(g => {
       const chaveLote = `${g.competencia}|${g.convenio}|${g.lote || ''}`;
@@ -575,6 +577,79 @@
       cab.setAttribute('aria-expanded', String(abrir));
       cab.title = abrir ? dicaFechar : dicaAbrir;
     };
+  }
+
+  // Opção lotesTabela (Gustavo 09/12, OXIGENIO): cada lote é UMA linha fechada de uma tabela (convênio, lote, envio,
+  // competência, tipo, guias, faturado, recebido, glosado, situação); clicar abre as guias logo abaixo, clicar de novo fecha.
+  function tabelaDeLotes(grupos, alvo, abrirTodos){
+    const chave = g => `${g.competencia}|${g.convenio}|${g.lote || `@${g.data_lote || ''}`}`;
+    grupos.sort((a, b) => b.competencia.localeCompare(a.competencia) || a.convenio.localeCompare(b.convenio)
+      || String(b.data_lote || '').localeCompare(String(a.data_lote || '')) || String(a.lote || '').localeCompare(String(b.lote || ''), 'pt-BR', { numeric: true }));
+    const tiposDo = g => [...new Set(g.linhas.map(l => tipoNome(l.tipo || 'OUTROS')))].join(' / ');
+    const detalhe = g => `
+          <tr class="lt-detalhe"><td colspan="10">
+            <div class="rolagem">
+            <table class="tabela-faturas lt-guias cartoes-mobile">
+              <thead><tr><th>Paciente</th><th>Guia</th><th>Senha</th><th>Data</th><th>Código</th><th>Procedimento</th><th>Qtd</th><th>Faturado</th><th>Recebido</th><th>Glosado</th><th>Situação</th></tr></thead>
+              <tbody>
+                ${g.linhas.map(l => `
+                <tr>
+                  <th scope="row" class="c-pac" data-r="">${h(l.paciente || '—')}${l.medico && !P.medico ? `<small class="quando bloco">${h(l.medico)}</small>` : ''}</th>
+                  <td class="mono" data-r="Guia">${h(l.guia || '—')}</td>
+                  <td class="mono" data-r="Senha">${h(l.senha || '—')}</td>
+                  <td class="mono" data-r="Data">${dataBR(l.data)}</td>
+                  <td class="mono" data-r="Código">${h(l.codigo || '')}</td>
+                  <td class="c-proc" data-r="Procedimento">${h(l.procedimento || '')}</td>
+                  <td class="num" data-r="Qtd">${l.qtd === null || l.qtd === undefined ? '—' : String(l.qtd).replace('.', ',')}</td>
+                  <td class="num" data-r="Faturado">${dinheiro(l.faturado)}</td>
+                  <td class="num" data-r="Recebido">${l.recebido === null ? '—' : dinheiro(l.recebido)}</td>
+                  <td class="num" data-r="Glosado">${l.glosado === null ? '—' : dinheiro(Math.max(0, l.glosado))}</td>
+                  <td data-r="Situação">${selo(sitLinha(l))}${historicoHtml(l)}</td>
+                </tr>`).join('')}
+              </tbody>
+            </table>
+            </div>
+          </td></tr>`;
+    const linha = g => {
+      const k = chave(g), aberto = abrirTodos || P.abertos.has(k);
+      const t = somar(g.linhas.map(l => ({ faturado: l.faturado, recebido: l.recebido, glosado: Math.max(0, l.glosado || 0) })));
+      const nGuias = new Set(g.linhas.map(l => l.guia)).size;
+      return `
+          <tbody class="lt-lote${aberto ? ' aberto' : ''}" data-lote="${h(k)}">
+            <tr class="lt-linha" tabindex="0" role="button" aria-expanded="${aberto}" title="${aberto ? 'Fechar o lote' : 'Abrir o lote e ver as guias'}">
+              <td data-r="Convênio"><span class="seta" aria-hidden="true"></span> ${h(CONVENIO_NOME[g.convenio] || g.convenio)}</td>
+              <td class="mono" data-r="Lote / protocolo">${h(g.lote || 'sem número')}</td>
+              <td class="mono" data-r="Envio">${g.data_lote ? dataBR(g.data_lote) : '—'}</td>
+              <td class="mono" data-r="Competência">${compBR(g.competencia)}</td>
+              <td data-r="Tipo">${h(tiposDo(g))}</td>
+              <td class="num" data-r="Guias">${nGuias}</td>
+              <td class="num" data-r="Faturado">${dinheiro(t.faturado)}</td>
+              <td class="num" data-r="Recebido">${dinheiro(t.recebido)}</td>
+              <td class="num" data-r="Glosado">${dinheiro(t.glosado)}</td>
+              <td data-r="Situação" class="lt-sit">${selo(situacaoLote(g.linhas))} <small class="quando">${situacaoHtml(g.convenio, situacaoLinhas(g.linhas))}</small></td>
+            </tr>
+            ${aberto ? detalhe(g) : ''}
+          </tbody>`;
+    };
+    alvo.innerHTML = `
+      <div class="rolagem">
+      <table class="tabela-faturas tabela-lotes cartoes-mobile">
+        <thead><tr><th>Convênio</th><th>Lote / protocolo</th><th>Envio</th><th>Competência</th><th>Tipo</th><th>Guias</th><th>Faturado</th><th>Recebido</th><th>Glosado</th><th>Situação</th></tr></thead>
+        ${grupos.map(linha).join('')}
+      </table>
+      </div>`;
+    const alternar = tr => {
+      const corpo = tr.closest('.lt-lote'), k = corpo.dataset.lote;
+      const g = grupos.find(x => chave(x) === k);
+      const abrir = !corpo.classList.contains('aberto');
+      if (abrir){ P.abertos.add(k); tr.insertAdjacentHTML('afterend', detalhe(g)); }
+      else { P.abertos.delete(k); const d = $('.lt-detalhe', corpo); if (d) d.remove(); }
+      corpo.classList.toggle('aberto', abrir);
+      tr.setAttribute('aria-expanded', String(abrir));
+      tr.title = abrir ? 'Fechar o lote' : 'Abrir o lote e ver as guias';
+    };
+    alvo.onclick = ev => { const tr = ev.target.closest('.lt-linha'); if (tr) alternar(tr); };
+    alvo.onkeydown = ev => { const tr = ev.target.closest('.lt-linha'); if (tr && (ev.key === 'Enter' || ev.key === ' ')){ ev.preventDefault(); alternar(tr); } };
   }
 
   // Lote sempre aberto (como era antes de 26/11), para quem não tem a opção lotesFechados.

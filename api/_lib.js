@@ -35,10 +35,14 @@ const ABAS_EXCLUSIVAS = { 'PATHOLOGY': ['lotes'] };
 //   faturasPorConvenio Faturas: dentro do mês, um bloco FECHADO por convênio (sem lote; abre ao clicar), Unimed Macaé
 //                      antes da Unimed Intercâmbio; linhas na ordem consulta, SADT, honorário; colunas Tipo, Paciente,
 //                      Carteirinha, Guia, Data, Código, Procedimento, Faturado, Recebido, Glosado, Situação
+//   lotesTabela        Faturas: cada LOTE é uma linha fechada de tabela (convênio, lote, envio, competência, tipo, guias,
+//                      faturado, recebido, glosado, situação); clicar abre as guias (paciente, guia, senha, data, código,
+//                      procedimento, qtd, valores, situação) logo abaixo, clicar de novo fecha
 const PERSONALIZACAO = {
   'INTEGRADA INFANTIL': { abaRecursos: true, lotesFechados: true, atencaoEmAnalise: true, historicoGuia: true, seloLoteRecurso: true, acatadoComoAcatado: true, cartoesRecursoClicaveis: true },   // Gustavo 26/11
   'MARCELO RAPOSO': { faturasPorConvenio: true },   // Gustavo 03/12 (Unimed Macaé / Intercâmbio separadas no sync)
   'NILTON': { faturasPorConvenio: true },           // Gustavo 03/12
+  'OXIGENIO': { lotesTabela: true },               // Gustavo 09/12: lote = uma linha clicável
 };
 const opcoesPrestador = nome => ({ ...(PERSONALIZACAO[String(nome || '').trim().toUpperCase()] || {}) });
 const abasExtras = nome => (ABAS_EXCLUSIVAS[String(nome || '').trim().toUpperCase()] || [])
@@ -199,6 +203,7 @@ function prepararBanco(){
     await db.query(`ALTER TABLE producao ADD COLUMN IF NOT EXISTS recurso_protocolo TEXT`);
     await db.query(`ALTER TABLE producao ADD COLUMN IF NOT EXISTS resposta_operadora TEXT`);
     await db.query(`ALTER TABLE producao ADD COLUMN IF NOT EXISTS carteirinha TEXT`);   // Gustavo 03/12: carteirinha em Faturas
+    await db.query(`ALTER TABLE producao ADD COLUMN IF NOT EXISTS senha TEXT`);   // Gustavo 09/12: senha da guia em Faturas
     await db.query(`CREATE TABLE IF NOT EXISTS sincronizacoes (
       prestador_id INT NOT NULL REFERENCES prestadores(id) ON DELETE CASCADE,
       convenio TEXT NOT NULL,

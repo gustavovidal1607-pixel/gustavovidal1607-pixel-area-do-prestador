@@ -133,7 +133,7 @@ module.exports = L.rota(async (req, res) => {
   if (acao === 'faturas'){
     const convenio = p.get('convenio') || null;
     const linhas = await db.query(
-      `SELECT id, convenio, operadora, lote, to_char(data_lote, 'YYYY-MM-DD') AS data_lote, tipo, paciente, carteirinha, guia,
+      `SELECT id, convenio, operadora, lote, to_char(data_lote, 'YYYY-MM-DD') AS data_lote, tipo, paciente, carteirinha, guia, senha,
               to_char(data, 'YYYY-MM-DD') AS data, grau, codigo, procedimento, qtd::float8 AS qtd,
               faturado::float8 AS faturado, recebido::float8 AS recebido, glosado::float8 AS glosado,
               to_char(data_pagamento, 'YYYY-MM-DD') AS data_pagamento, status, situacao, motivo_glosa, medico,

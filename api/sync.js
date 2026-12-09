@@ -73,7 +73,7 @@ module.exports = L.rota(async (req, res) => {
     linhas.push(r);
   });
 
-  const colunas = ['previsao_pagamento', 'convenio', 'operadora', 'competencia', 'lote', 'data_lote', 'tipo', 'tipo_original', 'paciente', 'carteirinha', 'guia', 'data', 'grau',
+  const colunas = ['previsao_pagamento', 'convenio', 'operadora', 'competencia', 'lote', 'data_lote', 'tipo', 'tipo_original', 'paciente', 'carteirinha', 'guia', 'senha', 'data', 'grau',
     'codigo', 'procedimento', 'qtd', 'faturado', 'recebido', 'glosado', 'data_pagamento', 'status', 'situacao', 'motivo_glosa', 'medico',
     'status_inicial', 'data_pagamento_inicial', 'recurso_recursado', 'recurso_acatado', 'recurso_data', 'recurso_protocolo', 'resposta_operadora'];
   const tipos = { previsao_pagamento: 'date', data_lote: 'date', data: 'date', data_pagamento: 'date', qtd: 'numeric', faturado: 'numeric', recebido: 'numeric', glosado: 'numeric',
@@ -204,9 +204,9 @@ function competencia(v){
 function tipoGuia(v){
   const t = String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
   if (!t) return 'OUTROS';
-  if (t.startsWith('CONSULTA')) return 'CONSULTA';
-  if (t.includes('SADT')) return 'SADT';
-  if (t === 'GIH' || t.includes('HONORARIO') || t === 'HI') return 'HONORÁRIO';
+  if (t.includes('CONSULTA')) return 'CONSULTA';
+  if (t.includes('SADT')) return 'SADT';   // SADT, SP/SADT, SP-SADT, SP SADT
+  if (t === 'GIH' || t === 'HI' || t === 'GHI' || t.includes('HONORARIO')) return 'HONORÁRIO';
   if (t.includes('INTERNA')) return 'INTERNAÇÃO';
   return t.slice(0, 40);
 }
@@ -262,6 +262,7 @@ function normalizar(x, fonte){
     paciente: texto(x.paciente, 160),
     carteirinha: texto(x.carteirinha, 30),
     guia: texto(x.guia, 60),
+    senha: texto(x.senha, 40),   // Gustavo 09/12: senha da guia no lote aberto
     data: data(x.data),
     grau: texto(x.grau, 10),
     codigo: texto(x.codigo, 30),

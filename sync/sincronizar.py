@@ -83,6 +83,7 @@ CAMPOS = {
     "paciente": ["PACIENTE", "NOME DO PACIENTE"],
     "matricula": ["MATRICULA", "CARTEIRINHA", "CARTEIRA"],
     "guia": ["GUIA", "NUMERO DA GUIA"],
+    "senha": ["SENHA", "SENHA DE AUTORIZACAO"],   # Gustavo 09/12: senha da guia em Faturas (lote aberto)
     "data": ["DATA", "DATA DO ATENDIMENTO", "DATA ATENDIMENTO"],
     "grau": ["GRAU"],
     "codigo": ["CODIGO", "CODIGO DO PROCEDIMENTO"],
@@ -333,10 +334,17 @@ PLANILHA_MANDA_ATE = dt.date(2026, 11, 1)   # Gustavo 23/11 noite: SÓ INTEGRADA
 # Gustavo 30/11/2026: nestes prestadores a coluna COMP da planilha SEMPRE manda (ela é acertada pela competência
 # dos lotes fechados no G2 = mês do atendimento), para a Área do Prestador bater com o G2.
 PLANILHA_MANDA_PRESTADORES = {"FACIAL CARE"}
+# Willian 04/12/2026: na Petrobras da OXIGENIO (quem fatura é o Hospital São João Batista; DATA LOTE = data do scan,
+# status AGUARDANDO REPASSE) a competência é a coluna COMP da planilha, não o mês do envio. (convênio, prestador)
+# sem acento. Os outros prestadores da Petrobras continuam pelo mês de envio.
+PLANILHA_MANDA_CONVENIO_PRESTADOR = {("PETROBRAS", "OXIGENIO")}
+# Gustavo 09/12/2026: na Amil da OXIGENIO a DATA LOTE dia 01 é a data REAL do envio (protocolos 6033444255 e
+# 6033630409 enviados em 01/12/2026, capas em Z:\FATURAMENTO\AMIL), não marcador de mês: entra na regra do 5º dia útil.
+DIA_01_REAL_CONVENIO_PRESTADOR = {("AMIL", "OXIGENIO")}
 PLANILHA_MANDA = False   # Willian 23/11 tarde: competência pela regra da pausa / 5º dia útil (Unimed = mês de envio); COMP só quando não há data
 
 
-def aplicar_competencias(linhas, convenio="", planilha_antes=False, planilha_sempre=False):
+def aplicar_competencias(linhas, convenio="", planilha_antes=False, planilha_sempre=False, dia01_real=False):
     """Competência de cada linha. Com PLANILHA_MANDA, a coluna COMP preenchida
     prevalece; o cálculo abaixo só preenche as linhas sem COMP.
     - UNIMED (Voxis): o próprio MÊS DE ENVIO do lote (a Unimed fecha do dia 1 ao
@@ -344,7 +352,7 @@ def aplicar_competencias(linhas, convenio="", planilha_antes=False, planilha_sem
       o mês dela é o mês de envio. Sem data: coluna COMP.
     - Demais convênios: regra da pausa / 5º dia útil (competencias_por_envio)
       sobre as datas do lote; sem data (ou dia 01, que é só marcador): coluna COMP."""
-    detalhe = _competencias_pela_data(linhas, convenio)
+    detalhe = _competencias_pela_data(linhas, convenio, dia01_real)
     for l in linhas:
         if not l["comp_planilha"]:
             continue
@@ -356,7 +364,7 @@ def aplicar_competencias(linhas, convenio="", planilha_antes=False, planilha_sem
     return detalhe
 
 
-def _competencias_pela_data(linhas, convenio=""):
+def _competencias_pela_data(linhas, convenio="", dia01_real=False):
     if sem_acento(convenio).startswith(("UNIMED", "PETROBRAS")):   # Willian 23/11: Petrobrás igual à Unimed (mês de envio)
         por_mes = {}
         for l in linhas:
@@ -369,7 +377,7 @@ def _competencias_pela_data(linhas, convenio=""):
     datas = {}
     for l in linhas:
         d = como_data(l.get("data_lote"))
-        if d and not (DIA_01_E_MARCADOR and d.day == 1):
+        if d and not (DIA_01_E_MARCADOR and d.day == 1 and not dia01_real):
             datas[id(l)] = d
     mapa, detalhe = competencias_por_envio(datas.values())
     for l in linhas:
@@ -472,6 +480,48 @@ class Formulas:
             raise ValueError(f"não calculou ({e})")
 
 
+# Códigos TUSS de consulta (tipo vazio na planilha + um destes códigos = CONSULTA).
+CODIGOS_CONSULTA = {"10101012", "10101020", "10101039", "10101047", "10101055", "10101063", "10014", "00010014"}
+
+
+def _tipo_base(t):
+    t = sem_acento(t)
+    if not t:
+        return None
+    if "CONSULTA" in t:
+        return "CONSULTA"
+    if "SADT" in t:
+        return "SADT"
+    if t in ("GIH", "HI", "GHI") or "HONORARIO" in t:
+        return "HONORARIO"
+    if "INTERNA" in t:
+        return "INTERNACAO"
+    return t
+
+
+def completar_tipos(linhas):
+    """Gustavo 09/12/2026: linha com TIPO vazio (ex.: Amil desde 08/2026, quando o robô parou de preencher) caía em
+    'Outros' no resumo. Preenche, nesta ordem: o tipo das outras linhas do mesmo lote; código de consulta = CONSULTA;
+    o tipo da planilha quando ela só tem um tipo (ex.: Oxigênio = SP/SADT). Sem nada disso, fica vazio."""
+    por_lote, base = {}, {}
+    for l in linhas:
+        if l.get("tipo") not in (None, ""):
+            por_lote.setdefault(l.get("lote"), {}).setdefault(l["tipo"], 0)
+            por_lote[l.get("lote")][l["tipo"]] += 1
+            base.setdefault(_tipo_base(l["tipo"]), l["tipo"])
+    unico = next(iter(base.values())) if len(base) == 1 else None
+    for l in linhas:
+        if l.get("tipo") not in (None, ""):
+            continue
+        do_lote = por_lote.get(l.get("lote")) if l.get("lote") else None
+        if do_lote:
+            l["tipo"] = max(do_lote, key=do_lote.get)
+        elif so_digitos(l.get("codigo")) in CODIGOS_CONSULTA:
+            l["tipo"] = "CONSULTA"
+        elif unico:
+            l["tipo"] = unico
+
+
 def ler_planilha(caminho, convenio, medico_pasta=None):
     """Copia para pasta temporária e lê. Devolve (linhas, avisos, aba)."""
     temp = tempfile.mkdtemp(prefix="sync_prestador_")
@@ -553,6 +603,7 @@ def ler_planilha(caminho, convenio, medico_pasta=None):
                     "paciente": pega("paciente"),
                     "carteirinha": texto_id(pega("matricula")),   # Gustavo 03/12: carteirinha do paciente em Faturas
                     "guia": texto_id(pega("guia")),
+                    "senha": texto_id(pega("senha")),
                     "data": valor_json(pega("data")),
                     "grau": texto_id(pega("grau")),
                     "codigo": texto_id(pega("codigo")),
@@ -577,8 +628,13 @@ def ler_planilha(caminho, convenio, medico_pasta=None):
             if nao_calc:
                 print(f"  ! {os.path.basename(caminho)}: {len(nao_calc)} fórmulas sem valor calculado que não deu para calcular"
                       f" (ficaram vazias): " + "; ".join(nao_calc[:5]) + (" ..." if len(nao_calc) > 5 else ""), file=sys.stderr)
+            pasta_prest = sem_acento(os.path.basename(os.path.dirname(caminho)))
+            conv_sa = sem_acento(convenio)
+            completar_tipos(linhas)
             detalhe = aplicar_competencias(linhas, convenio, planilha_antes="INTEGRADA" in sem_acento(caminho),
-                                           planilha_sempre=any(n in sem_acento(caminho).upper() for n in PLANILHA_MANDA_PRESTADORES))
+                                           planilha_sempre=any(n in sem_acento(caminho).upper() for n in PLANILHA_MANDA_PRESTADORES)
+                                           or (conv_sa, pasta_prest) in PLANILHA_MANDA_CONVENIO_PRESTADOR,
+                                           dia01_real=(conv_sa, pasta_prest) in DIA_01_REAL_CONVENIO_PRESTADOR)
             return linhas, avisos, aba, detalhe
         finally:
             wb.close()
