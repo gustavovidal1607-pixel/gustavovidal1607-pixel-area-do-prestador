@@ -340,7 +340,7 @@ PLANILHA_MANDA_PRESTADORES = {"FACIAL CARE"}
 PLANILHA_MANDA_CONVENIO_PRESTADOR = {("PETROBRAS", "OXIGENIO")}
 # Gustavo 09/12/2026: na Amil da OXIGENIO a DATA LOTE dia 01 é a data REAL do envio (protocolos 6033444255 e
 # 6033630409 enviados em 01/12/2026, capas em Z:\FATURAMENTO\AMIL), não marcador de mês: entra na regra do 5º dia útil.
-DIA_01_REAL_CONVENIO_PRESTADOR = {("AMIL", "OXIGENIO")}
+DIA_01_REAL_CONVENIO_PRESTADOR = {("AMIL", "OXIGENIO"), ("AMIL", "MARCELO SOARES NEVES")}  # Marcelo: Gustavo 09/12
 PLANILHA_MANDA = False   # Willian 23/11 tarde: competência pela regra da pausa / 5º dia útil (Unimed = mês de envio); COMP só quando não há data
 
 
