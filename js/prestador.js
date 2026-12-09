@@ -2337,7 +2337,7 @@
     try { A.dados = await CF().api('/api/admin?acao=ativos'); }
     catch (e){ caixa.innerHTML = `<div class="vazio"><strong>Não deu para carregar</strong>${h(e.message)}</div>`; return; }
     const ps = A.dados.prestadores;
-    const com = ps.filter(p => p.com_acesso).length;
+    const n = g => ps.filter(p => p.grupo === g).length;
     caixa.innerHTML = `
       <section class="painel">
         <div class="bloco-titulo" style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap">
@@ -2345,19 +2345,20 @@
           <div class="filtros-portal compacto">
             <div class="segmento" role="group" aria-label="Filtro" id="ativos-filtro">
               <button type="button" data-f="" aria-pressed="${A.filtro === ''}">Todos (${ps.length})</button>
-              <button type="button" data-f="com" aria-pressed="${A.filtro === 'com'}">Com acesso (${com})</button>
-              <button type="button" data-f="sem" aria-pressed="${A.filtro === 'sem'}">Sem acesso (${ps.length - com})</button>
+              <button type="button" data-f="enviado" aria-pressed="${A.filtro === 'enviado'}">Acesso enviado (${n('enviado')})</button>
+              <button type="button" data-f="criado" aria-pressed="${A.filtro === 'criado'}">Login criado, acesso não enviado (${n('criado')})</button>
+              <button type="button" data-f="sem" aria-pressed="${A.filtro === 'sem'}">Sem login (${n('sem')})</button>
             </div>
             <label class="busca"><span class="sr-only">Pesquisar prestador</span>
               <input type="search" id="busca-ativos" placeholder="Pesquisar prestador…" autocomplete="off" value="${h(A.busca)}">
             </label>
           </div>
         </div>
-        <p class="sub">Com acesso = prestador ativo com login ativo (já pode entrar na Área). Sem acesso = falta criar ou reativar o login em <b>Acessos</b>.
+        <p class="sub">Marque <b>Acesso enviado</b> quando mandar login e senha ao prestador (fica quem marcou e quando; dá para desmarcar). Quem já entrou fica marcado sozinho. Sem login = falta criar ou reativar o login em <b>Acessos</b>.
           Último acesso em horário de Brasília; a contagem de entradas começou em 09/12/2026.${A.dados.lista_sync ? '' : ' <b>Lista do sync não encontrada</b>: só os cadastrados aparecem.'}</p>
         <div class="rolagem">
           <table class="tabela-faturas cartoes-mobile">
-            <thead><tr><th>Prestador</th><th>Acesso</th><th>Login</th><th>Último acesso</th><th>Entradas</th><th>Última sincronização</th></tr></thead>
+            <thead><tr><th>Prestador</th><th>Situação</th><th>Acesso enviado</th><th>Login</th><th>Último acesso</th><th>Entradas</th><th>Última sincronização</th></tr></thead>
             <tbody id="ativos-corpo"></tbody>
           </table>
         </div>
@@ -2370,30 +2371,43 @@
       desenharAtivos();
     };
     $('#busca-ativos').oninput = ev => { A.busca = ev.target.value; desenharAtivos(); };
+    $('#ativos-corpo').onchange = async ev => {
+      const cx = ev.target.closest('[data-enviado]'); if (!cx) return;
+      cx.disabled = true;
+      try {
+        await CF().api('/api/admin?acao=acesso-enviado', { method: 'POST', body: JSON.stringify({ id: Number(cx.dataset.enviado), enviado: cx.checked }) });
+        CF().aviso(cx.checked ? 'Marcado: acesso enviado.' : 'Desmarcado.');
+        ativos(caixa);
+      } catch (e){ cx.checked = !cx.checked; cx.disabled = false; CF().aviso(e.message, true); }
+    };
   }
 
   function desenharAtivos(){
     const ps = A.dados.prestadores;
     const termo = semAcento(A.busca);
-    const lista = ps.filter(p => (A.filtro === '' || (A.filtro === 'com') === p.com_acesso) && (!termo || semAcento(p.nome).includes(termo)));
+    const lista = ps.filter(p => (A.filtro === '' || A.filtro === p.grupo) && (!termo || semAcento(p.nome).includes(termo)));
     $('#ativos-contagem').textContent = lista.length === ps.length ? String(ps.length) : `${lista.length} de ${ps.length}`;
     const situacao = p => {
-      if (p.com_acesso) return '<span class="selo prestador">com acesso</span>';
+      if (p.grupo === 'enviado') return '<span class="selo prestador">acesso enviado</span>';
+      if (p.grupo === 'criado') return '<span class="selo faturas">login criado</span> <small class="quando">acesso não enviado</small>';
       let motivo = 'sem login';
       if (p.nao_cadastrado) motivo = 'não cadastrado';
       else if (!p.ativo) motivo = 'prestador desativado';
       else if (p.logins.length) motivo = 'login desativado';
-      return `<span class="selo off">sem acesso</span> <small class="quando">${motivo}</small>`;
+      return `<span class="selo off">sem login</span> <small class="quando">${motivo}</small>`;
     };
+    const enviado = p => !p.id ? '—' : `<label class="marcar"><input type="checkbox" data-enviado="${p.id}" ${p.acesso_enviado_em ? 'checked' : ''}> enviado</label>`
+      + (p.acesso_enviado_em ? `<br><small class="quando">${h(horaBrasilia(p.acesso_enviado_em))} · ${p.acesso_enviado_por ? h(p.acesso_enviado_por) : 'automático (já entrou)'}</small>` : '');
     $('#ativos-corpo').innerHTML = lista.length ? lista.map(p => `
       <tr>
         <th>${h(p.nome)}${p.junto_de ? `<br><small class="quando">planilhas entram em ${h(p.junto_de)}</small>` : ''}${p.id && !p.na_lista_sync ? '<br><small class="quando">fora da lista do sync</small>' : ''}</th>
-        <td data-r="Acesso">${situacao(p)}</td>
+        <td data-r="Situação">${situacao(p)}</td>
+        <td data-r="Acesso enviado">${enviado(p)}</td>
         <td data-r="Login" class="mono">${p.logins.length ? p.logins.map(x => `${h(x.login)}${x.ativo ? '' : ' <small class="quando">(desativado)</small>'}`).join('<br>') : '—'}</td>
         <td data-r="Último acesso">${p.logins.length ? (p.ultimo_acesso ? h(horaBrasilia(p.ultimo_acesso)) : '<span class="quando">nunca entrou</span>') : '—'}</td>
         <td data-r="Entradas" class="num">${p.logins.length ? (p.total_acessos || (p.ultimo_acesso ? '—' : '0')) : '—'}</td>
         <td data-r="Última sincronização">${p.ultima_sync ? h(horaBrasilia(p.ultima_sync)) : '<span class="quando">nunca sincronizado</span>'}</td>
-      </tr>`).join('') : '<tr><td colspan="6">Nenhum prestador.</td></tr>';
+      </tr>`).join('') : '<tr><td colspan="7">Nenhum prestador.</td></tr>';
   }
 
   window.CFPrestador = { portal, equipe, ativos, abrirResumo, abrirLotes, abrirRecursos };

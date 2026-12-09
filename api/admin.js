@@ -2,6 +2,8 @@
 //   GET  /api/admin?acao=dados
 //   POST /api/admin?acao=prestador        { nome }
 //   POST /api/admin?acao=prestador-editar { id, nome?, ativo? }
+//   GET  /api/admin?acao=ativos             (aba Prestadores ativos)
+//   POST /api/admin?acao=acesso-enviado   { id, enviado }
 //   POST /api/admin?acao=usuario          { login, nome, perfil, prestador_id?, senha }
 //   POST /api/admin?acao=usuario-editar   { id, nome?, ativo?, senha?, prestador_id? }
 
@@ -38,12 +40,12 @@ module.exports = L.rota(async (req, res) => {
   // falta liberar (cadastro + lista PRESTADORES do sync), último acesso e última sincronização.
   if (req.method === 'GET' && acao === 'ativos'){
     const cadastrados = await db.query(
-      `SELECT p.id, p.nome, p.ativo,
+      `SELECT p.id, p.nome, p.ativo, p.acesso_enviado_em, q.nome AS acesso_enviado_por,
               (SELECT max(s.quando) FROM sincronizacoes s WHERE s.prestador_id = p.id) AS ultima_sync,
               COALESCE((SELECT json_agg(json_build_object('login', u.login, 'nome', u.nome, 'ativo', u.ativo,
                                                           'ultimo_acesso', u.ultimo_acesso, 'total_acessos', u.total_acessos) ORDER BY u.login)
                           FROM usuarios u WHERE u.prestador_id = p.id AND u.perfil = 'prestador'), '[]'::json) AS logins
-         FROM prestadores p`
+         FROM prestadores p LEFT JOIN usuarios q ON q.id = p.acesso_enviado_por`
     );
     const { lista, extras } = listaDoSync();
     const chave = n => String(n || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
@@ -54,6 +56,8 @@ module.exports = L.rota(async (req, res) => {
     linhas.forEach(p => {
       const ativos = p.logins.filter(x => x.ativo);
       p.com_acesso = !!p.id && p.ativo && ativos.length > 0;
+      // grupo: 'enviado' (equipe marcou / já entrou) | 'criado' (login criado, acesso não enviado) | 'sem' (sem login ativo)
+      p.grupo = !p.com_acesso ? 'sem' : p.acesso_enviado_em ? 'enviado' : 'criado';
       const datas = p.logins.map(x => x.ultimo_acesso).filter(Boolean).sort();
       p.ultimo_acesso = datas.length ? datas[datas.length - 1] : null;
       p.total_acessos = p.logins.reduce((s, x) => s + (x.total_acessos || 0), 0);
@@ -65,6 +69,16 @@ module.exports = L.rota(async (req, res) => {
 
   if (req.method !== 'POST') return L.responder(res, 405, { erro: 'Método não permitido.' });
   const corpo = await L.lerJson(req);
+
+  // Marca/desmarca "Acesso enviado ao prestador" (grava quando e quem marcou).
+  if (acao === 'acesso-enviado'){
+    const id = Number(corpo.id);
+    const [p] = await db.query(`SELECT id FROM prestadores WHERE id = $1`, [id]);
+    if (!p) return L.responder(res, 404, { erro: 'Prestador não encontrado.' });
+    if (corpo.enviado) await db.query(`UPDATE prestadores SET acesso_enviado_em = now(), acesso_enviado_por = $1 WHERE id = $2`, [u.id, id]);
+    else await db.query(`UPDATE prestadores SET acesso_enviado_em = NULL, acesso_enviado_por = NULL WHERE id = $1`, [id]);
+    return L.responder(res, 200, { ok: true });
+  }
 
   if (acao === 'prestador'){
     const nome = nomePrestador(corpo.nome);
