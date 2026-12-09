@@ -2354,7 +2354,7 @@
             </label>
           </div>
         </div>
-        <p class="sub">Marque <b>Acesso enviado</b> quando mandar login e senha ao prestador (fica quem marcou e quando; dá para desmarcar). Quem já entrou fica marcado sozinho. Sem login = falta criar ou reativar o login em <b>Acessos</b>.
+        <p class="sub">Marque <b>Acesso enviado</b> quando mandar login e senha ao prestador (fica quem marcou e quando; dá para desmarcar). Só vale a marcação manual. Sem login = falta criar ou reativar o login em <b>Acessos</b>.
           Último acesso em horário de Brasília; a contagem de entradas começou em 09/12/2026.${A.dados.lista_sync ? '' : ' <b>Lista do sync não encontrada</b>: só os cadastrados aparecem.'}</p>
         <div class="rolagem">
           <table class="tabela-faturas cartoes-mobile">
@@ -2397,7 +2397,7 @@
       return `<span class="selo off">sem login</span> <small class="quando">${motivo}</small>`;
     };
     const enviado = p => !p.id ? '—' : `<label class="marcar"><input type="checkbox" data-enviado="${p.id}" ${p.acesso_enviado_em ? 'checked' : ''}> enviado</label>`
-      + (p.acesso_enviado_em ? `<br><small class="quando">${h(horaBrasilia(p.acesso_enviado_em))} · ${p.acesso_enviado_por ? h(p.acesso_enviado_por) : 'automático (já entrou)'}</small>` : '');
+      + (p.acesso_enviado_em ? `<br><small class="quando">${h(horaBrasilia(p.acesso_enviado_em))} · ${h(p.acesso_enviado_por || '')}</small>` : '');
     $('#ativos-corpo').innerHTML = lista.length ? lista.map(p => `
       <tr>
         <th>${h(p.nome)}${p.junto_de ? `<br><small class="quando">planilhas entram em ${h(p.junto_de)}</small>` : ''}${p.id && !p.na_lista_sync ? '<br><small class="quando">fora da lista do sync</small>' : ''}</th>

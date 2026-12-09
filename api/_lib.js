@@ -150,19 +150,12 @@ function prepararBanco(){
         WHERE s.usuario_id = u.id AND u.ultimo_acesso IS NULL`,
       [String(HORAS_SESSAO)]
     );
-    // "Acesso enviado ao prestador" (Gustavo 09/12/2026): a equipe marca quando mandou login/senha.
-    // Na criação da coluna (uma vez só) já vem marcado quem entrou pelo menos uma vez (por = NULL = automático).
-    const [colEnviado] = await db.query(`SELECT 1 AS ok FROM information_schema.columns WHERE table_name = 'prestadores' AND column_name = 'acesso_enviado_em'`);
+    // "Acesso enviado ao prestador" (Gustavo 09/12/2026): SÓ a marcação manual da equipe vale
+    // (a equipe entra pelo login do prestador para conferir antes de mandar, então "já entrou" não é "enviado").
     await db.query(`ALTER TABLE prestadores ADD COLUMN IF NOT EXISTS acesso_enviado_em TIMESTAMPTZ`);
     await db.query(`ALTER TABLE prestadores ADD COLUMN IF NOT EXISTS acesso_enviado_por INT REFERENCES usuarios(id)`);
-    if (!colEnviado){
-      await db.query(
-        `UPDATE prestadores p SET acesso_enviado_em = x.primeiro
-           FROM (SELECT prestador_id, min(ultimo_acesso) AS primeiro FROM usuarios
-                  WHERE perfil = 'prestador' AND ultimo_acesso IS NOT NULL GROUP BY prestador_id) x
-          WHERE x.prestador_id = p.id AND p.acesso_enviado_em IS NULL`
-      );
-    }
+    // Desfaz as marcações automáticas da primeira versão (sem quem marcou); a manual sempre grava quem.
+    await db.query(`UPDATE prestadores SET acesso_enviado_em = NULL WHERE acesso_enviado_em IS NOT NULL AND acesso_enviado_por IS NULL`);
     await db.query(`CREATE TABLE IF NOT EXISTS tentativas_login (
       login TEXT NOT NULL,
       quando TIMESTAMPTZ NOT NULL DEFAULT now()
