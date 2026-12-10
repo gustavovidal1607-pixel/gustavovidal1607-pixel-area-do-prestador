@@ -207,6 +207,10 @@
     if (usuario.perfil === 'prestador' && (usuario.abas_extras || []).includes('recursos')){
       abas.splice(abas.findIndex(a => a[0] === 'protocolos'), 0, ['recursos', 'Recursos']);
     }
+    // Aba Lançamentos (Gustavo 10/12/2026): só quem tem lançamentos do Hospital Unimed (aba LANÇAMENTOS da planilha).
+    if (usuario.perfil === 'prestador' && (usuario.abas_extras || []).includes('lancamentos')){
+      abas.splice(abas.findIndex(a => a[0] === 'faturas') + 1, 0, ['lancamentos', 'Lançamentos']);
+    }
     estado.aba = abas[0][0];
     const nav = $('#topo-abas');
     nav.innerHTML = abas.map(([id, nome], i) => `<button type="button" data-aba="${id}" ${i === 0 ? 'aria-current="page"' : ''}>${nome}</button>`).join('');

@@ -17,6 +17,10 @@
 // Planilha BRADESCO pode trazer "chamados": [{ lote, chamado, aberto_em, protocolo, guias_pendentes, situacao }]
 // (CHAMADOS BRADESCO.json da pasta do prestador): trocam os chamados desta planilha na mesma transação.
 //
+// Planilha com a aba LANÇAMENTOS (Gustavo 10/12/2026) traz "lancamentos": [{ competencia, data_lancamento, hora, convenio,
+// conta, data_entrega, atendimento, paciente, codigo, procedimento, qtd, valor_lancado, valor_pago, diferenca, espelho,
+// doc_espelho, data_pagamento, status, observacao }]: trocam os lançamentos desta planilha na mesma transação.
+//
 // Autorização: sessão de um usuário da EQUIPE (login normal, perfil faturas)
 // OU cabeçalho X-Sync-Token igual à variável SYNC_TOKEN (opcional; no modo
 // local sem variável aceita "teste"). Prestador e recepção não sincronizam.
@@ -100,6 +104,21 @@ module.exports = L.rota(async (req, res) => {
         FROM jsonb_to_recordset($3::jsonb) AS x(lote text, chamado text, aberto_em date, protocolo text, guias_pendentes jsonb, situacao text)`,
       [prestador.id, convenio, JSON.stringify(chamados)]],
   ] : [];
+  // Aba LANÇAMENTOS da planilha (Gustavo 10/12/2026: atendimentos lançados pelo Hospital Unimed em outros convênios).
+  // Pacote com "lancamentos" (lista) troca os lançamentos deste prestador + planilha; sem a chave (planilha sem a aba)
+  // não mexe em nada.
+  const lancamentos = Array.isArray(corpo.lancamentos) ? normalizarLancamentos(corpo.lancamentos) : null;
+  const trocaLancamentos = lancamentos ? [
+    [`DELETE FROM lancamentos WHERE prestador_id = $1 AND fonte = $2`, [prestador.id, convenio]],
+    [`INSERT INTO lancamentos (prestador_id, fonte, competencia, data_lancamento, hora, convenio, conta, data_entrega, atendimento,
+        paciente, codigo, procedimento, qtd, valor_lancado, valor_pago, diferenca, espelho, doc_espelho, data_pagamento, status, observacao)
+      SELECT $1, $2, competencia, data_lancamento, hora, convenio, conta, data_entrega, atendimento,
+             paciente, codigo, procedimento, qtd, valor_lancado, valor_pago, diferenca, espelho, doc_espelho, data_pagamento, status, observacao
+        FROM json_to_recordset($3::json) AS x(competencia text, data_lancamento date, hora text, convenio text, conta text, data_entrega date,
+             atendimento text, paciente text, codigo text, procedimento text, qtd numeric, valor_lancado numeric, valor_pago numeric,
+             diferenca numeric, espelho text, doc_espelho text, data_pagamento date, status text, observacao text)`,
+      [prestador.id, convenio, JSON.stringify(lancamentos)]],
+  ] : [];
   const insercao = (origem) => `INSERT INTO producao (prestador_id, fonte, ${colunas.join(', ')}) ${origem}`;
   const fechamento = [
     // Protocolo cujo número é um lote desta planilha segue o lote: convênio
@@ -126,8 +145,9 @@ module.exports = L.rota(async (req, res) => {
         [prestador.id, convenio, JSON.stringify(linhas)]],
       ...fechamento,
       ...trocaChamados,
+      ...trocaLancamentos,
     ]);
-    return L.responder(res, 200, { ok: true, prestador: nomePrestador, convenio, linhas: linhas.length, chamados: chamados ? chamados.length : undefined, ignoradas: avisos.length, avisos: avisos.slice(0, 50) });
+    return L.responder(res, 200, { ok: true, prestador: nomePrestador, convenio, linhas: linhas.length, chamados: chamados ? chamados.length : undefined, lancamentos: lancamentos ? lancamentos.length : undefined, ignoradas: avisos.length, avisos: avisos.slice(0, 50) });
   }
 
   // Parte de um envio grande: guarda. Partes velhas (envio que não terminou) são limpas.
@@ -149,10 +169,11 @@ module.exports = L.rota(async (req, res) => {
       [prestador.id, convenio, envio]],
     ...fechamento,
     ...trocaChamados,
+    ...trocaLancamentos,
     [`DELETE FROM sync_partes WHERE envio = $1`, [envio]],
   ]);
   const [{ n: gravadas }] = await db.query(`SELECT count(*)::int AS n FROM producao WHERE prestador_id = $1 AND fonte = $2`, [prestador.id, convenio]);
-  return L.responder(res, 200, { ok: true, prestador: nomePrestador, convenio, parte, partes, linhas: gravadas, chamados: chamados ? chamados.length : undefined, ignoradas: avisos.length, avisos: avisos.slice(0, 50) });
+  return L.responder(res, 200, { ok: true, prestador: nomePrestador, convenio, parte, partes, linhas: gravadas, chamados: chamados ? chamados.length : undefined, lancamentos: lancamentos ? lancamentos.length : undefined, ignoradas: avisos.length, avisos: avisos.slice(0, 50) });
 });
 
 // ---------------------------------------------------------------- normalização
@@ -234,6 +255,39 @@ function normalizarChamados(lista){
       guias_pendentes: guias, situacao: texto(c.situacao, 60) });
   }
   return Array.from(por.values());
+}
+
+// Lançamentos (aba LANÇAMENTOS): linha sem competência (nem data do lançamento) ou sem valor lançado fica de fora.
+function normalizarLancamentos(lista){
+  const saida = [];
+  for (const x of lista.slice(0, MAX_LINHAS)){
+    if (!x || typeof x !== 'object') continue;
+    const comp = competencia(x.competencia) || competencia(data(x.data_lancamento));
+    const valor = numero(x.valor_lancado);
+    if (!comp || !L.ehCompetencia(comp) || valor === null) continue;
+    saida.push({
+      competencia: comp,
+      data_lancamento: data(x.data_lancamento),
+      hora: texto(x.hora, 10),
+      convenio: (texto(x.convenio, 80) || '').toUpperCase() || null,
+      conta: texto(x.conta, 40),
+      data_entrega: data(x.data_entrega),
+      atendimento: texto(x.atendimento, 40),
+      paciente: texto(x.paciente, 160),
+      codigo: texto(x.codigo, 30),
+      procedimento: texto(x.procedimento, 300),
+      qtd: numero(x.qtd),
+      valor_lancado: valor,
+      valor_pago: numero(x.valor_pago),
+      diferenca: numero(x.diferenca),
+      espelho: texto(x.espelho, 20),
+      doc_espelho: texto(x.doc_espelho, 40),
+      data_pagamento: data(x.data_pagamento),
+      status: (texto(x.status, 60) || '').toUpperCase() || null,
+      observacao: texto(x.observacao, 1000),
+    });
+  }
+  return saida;
 }
 
 function normalizar(x, fonte){

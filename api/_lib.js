@@ -48,6 +48,16 @@ const PERSONALIZACAO = {
 const opcoesPrestador = nome => ({ ...(PERSONALIZACAO[String(nome || '').trim().toUpperCase()] || {}) });
 const abasExtras = nome => (ABAS_EXCLUSIVAS[String(nome || '').trim().toUpperCase()] || [])
   .concat(opcoesPrestador(nome).abaRecursos ? ['recursos'] : []);
+// Abas do prestador incluindo as que dependem dos dados: "Lançamentos" (Gustavo 10/12/2026) só para quem tem
+// linhas na tabela lancamentos (aba LANÇAMENTOS da planilha: MARCELO RAPOSO; depois NILTON e FERNANDO BATISTA).
+async function abasDoPrestador(db, prestadorId, nome){
+  const abas = abasExtras(nome);
+  if (prestadorId){
+    const [l] = await db.query(`SELECT 1 AS tem FROM lancamentos WHERE prestador_id = $1 LIMIT 1`, [prestadorId]);
+    if (l) abas.push('lancamentos');
+  }
+  return abas;
+}
 
 const CONVENIOS_PRESTADOR = ['AMIL', 'ASSIM', 'BRADESCO SAÚDE', 'BRADESCO OPERADORA', 'CABERJ - INTEGRAL', 'CABERJ - SAÚDE', 'CASSI', 'MEDISERVICE', 'OMINT', 'PETROBRÁS', 'SULAMÉRICA', 'UNIMED', 'VALE'];
 // Previsão de pagamento sugerida por convênio. Para cadastrar a regra de um
@@ -214,6 +224,35 @@ function prepararBanco(){
     // Gustavo 09/12: status da planilha manda (OXIGENIO) — crítica + justificativa + observação no lote aberto
     await db.query(`ALTER TABLE producao ADD COLUMN IF NOT EXISTS justificativa TEXT`);
     await db.query(`ALTER TABLE producao ADD COLUMN IF NOT EXISTS observacao TEXT`);
+    // Aba "Lançamentos" (Gustavo 10/12/2026): atendimentos que o HOSPITAL UNIMED lançou para o médico em outros
+    // convênios (Petrobras, Cassi, Assim, Integral, Particular), pagos pelo espelho da Unimed. Vem da aba
+    // LANÇAMENTOS da planilha do convênio (sync/sincronizar.py); cada sincronização da planilha troca os
+    // lançamentos dela (prestador + fonte). A aba do portal só aparece para quem tem linhas aqui.
+    await db.query(`CREATE TABLE IF NOT EXISTS lancamentos (
+      id BIGSERIAL PRIMARY KEY,
+      prestador_id INT NOT NULL REFERENCES prestadores(id) ON DELETE CASCADE,
+      fonte TEXT NOT NULL,
+      competencia CHAR(7) NOT NULL,
+      data_lancamento DATE,
+      hora TEXT,
+      convenio TEXT,
+      conta TEXT,
+      data_entrega DATE,
+      atendimento TEXT,
+      paciente TEXT,
+      codigo TEXT,
+      procedimento TEXT,
+      qtd NUMERIC,
+      valor_lancado NUMERIC(14,2) NOT NULL DEFAULT 0,
+      valor_pago NUMERIC(14,2),
+      diferenca NUMERIC(14,2),
+      espelho TEXT,
+      doc_espelho TEXT,
+      data_pagamento DATE,
+      status TEXT,
+      observacao TEXT
+    )`);
+    await db.query(`CREATE INDEX IF NOT EXISTS lancamentos_por_prestador ON lancamentos (prestador_id, competencia)`);
     await db.query(`CREATE TABLE IF NOT EXISTS sincronizacoes (
       prestador_id INT NOT NULL REFERENCES prestadores(id) ON DELETE CASCADE,
       convenio TEXT NOT NULL,
@@ -568,7 +607,7 @@ function hojeBrasil(){
 }
 
 module.exports = {
-  LIMITE_PDF, LIMITE_PDF_DIRETO, CONVENIOS_PRESTADOR, TIPOS_REPASSE, slug, ehCompetencia, abasExtras, opcoesPrestador, PERSONALIZACAO,
+  LIMITE_PDF, LIMITE_PDF_DIRETO, CONVENIOS_PRESTADOR, TIPOS_REPASSE, slug, ehCompetencia, abasExtras, abasDoPrestador, opcoesPrestador, PERSONALIZACAO,
   REGRAS_PREVISAO, sugerirPrevisao, ultimoDiaUtil,
   prepararBanco, hashSenha, conferirSenha, normalizarLogin,
   abrirSessao, fecharSessao, usuarioDaSessao, exigirUsuario,

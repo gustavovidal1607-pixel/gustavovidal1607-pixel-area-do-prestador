@@ -535,6 +535,71 @@ def completar_tipos(linhas):
             l["tipo"] = unico
 
 
+# Aba LANÇAMENTOS (Gustavo 10/12/2026): atendimentos que o HOSPITAL UNIMED lançou para o médico em outros convênios
+# (Petrobras, Cassi, Assim, Integral, Particular), pagos pelo espelho da Unimed. Hoje na planilha UNIMED do MARCELO
+# RAPOSO (depois NILTON e FERNANDO BATISTA); vale para qualquer convênio. Sem a aba = nada muda no portal.
+ABA_LANCAMENTOS = "LANCAMENTOS"
+CAMPOS_LANCAMENTOS = {
+    "competencia": ["COMPETENCIA", "COMP"],
+    "data_lancamento": ["DATA DO LANCAMENTO", "DATA LANCAMENTO"],
+    "hora": ["HORA"],
+    "convenio": ["CONVENIO"],
+    "conta": ["CONTA HOSPITAL", "CONTA"],
+    "data_entrega": ["DATA ENTREGA DA CONTA", "DATA DE ENTREGA DA CONTA"],
+    "atendimento": ["ATENDIMENTO"],
+    "paciente": ["PACIENTE"],
+    "codigo": ["CODIGO"],
+    "procedimento": ["PROCEDIMENTO"],
+    "qtd": ["QTD", "QUANTIDADE"],
+    "valor_lancado": ["VALOR LANCADO"],
+    "valor_pago": ["VALOR PAGO"],
+    "diferenca": ["DIFERENCA"],
+    "espelho": ["ESPELHO"],
+    "doc_espelho": ["DOC. ESPELHO", "DOC ESPELHO"],
+    "data_pagamento": ["DATA PAGAMENTO", "DATA DO PAGAMENTO"],
+    "status": ["STATUS"],
+    "observacao": ["OBSERVACAO"],
+}
+
+
+def ler_lancamentos(wb):
+    """Linhas da aba LANÇAMENTOS do workbook já aberto; None se a planilha não tem a aba."""
+    nome = next((n for n in wb.sheetnames if sem_acento(n) == ABA_LANCAMENTOS), None)
+    if nome is None:
+        return None
+    todas = wb[nome].iter_rows(values_only=True)
+    cab = [sem_acento(c) for c in (next(todas, None) or [])]
+    mapa = {}
+    for campo, opcoes in CAMPOS_LANCAMENTOS.items():
+        for opcao in opcoes:
+            if opcao in cab:
+                mapa[campo] = cab.index(opcao)
+                break
+    if "valor_lancado" not in mapa or not ({"competencia", "data_lancamento"} & set(mapa)):
+        print(f"  ! aba {nome}: cabeçalho sem VALOR LANÇADO/COMPETÊNCIA, ignorei", file=sys.stderr)
+        return None
+    saida = []
+    for r in todas:
+        if not any(c not in (None, "") for c in r):
+            continue
+        pega = lambda campo: r[mapa[campo]] if campo in mapa and mapa[campo] < len(r) else None
+        if pega("valor_lancado") in (None, ""):
+            continue
+        comp = competencia(pega("competencia")) or competencia(pega("data_lancamento"))
+        linha = {campo: pega(campo) for campo in CAMPOS_LANCAMENTOS}
+        linha["competencia"] = comp
+        for campo in ("hora", "conta", "atendimento", "codigo", "espelho", "doc_espelho"):
+            v = linha[campo]
+            if isinstance(v, dt.time):
+                linha[campo] = v.strftime("%H:%M")
+            elif isinstance(v, dt.datetime) and campo == "espelho":
+                linha[campo] = v.strftime("%m-%Y")
+            else:
+                linha[campo] = texto_id(v)
+        saida.append({k: (valor_json(v) if not isinstance(v, str) else v.strip()) for k, v in linha.items()})
+    return saida
+
+
 def ler_planilha(caminho, convenio, medico_pasta=None):
     """Copia para pasta temporária e lê. Devolve (linhas, avisos, aba)."""
     temp = tempfile.mkdtemp(prefix="sync_prestador_")
@@ -544,7 +609,8 @@ def ler_planilha(caminho, convenio, medico_pasta=None):
         wb = openpyxl.load_workbook(copia, read_only=True, data_only=True)
         try:
             aba, mapa, linhas_aba = None, None, None
-            nomes = ["CONTROLE"] + [n for n in wb.sheetnames if n != "CONTROLE"]
+            nomes = ["CONTROLE"] + [n for n in wb.sheetnames if n != "CONTROLE" and sem_acento(n) != ABA_LANCAMENTOS]
+            lancamentos = ler_lancamentos(wb)
             for nome in nomes:
                 if nome not in wb.sheetnames:
                     continue
@@ -558,7 +624,7 @@ def ler_planilha(caminho, convenio, medico_pasta=None):
                     aba, mapa, linhas_aba = nome, m, list(todas)
                     break
             if aba is None:
-                return [], ["nenhuma aba com cabeçalho COMP/GUIA/VALOR FATURADO"], None, []
+                return [], ["nenhuma aba com cabeçalho COMP/GUIA/VALOR FATURADO"], None, [], lancamentos
             linhas, avisos = [], []
             # Fórmulas sem valor em cache: lê as fórmulas da mesma cópia (segunda abertura, sem data_only).
             calc = None
@@ -651,7 +717,7 @@ def ler_planilha(caminho, convenio, medico_pasta=None):
                                            planilha_sempre=any(n in sem_acento(caminho).upper() for n in PLANILHA_MANDA_PRESTADORES)
                                            or (conv_sa, pasta_prest) in PLANILHA_MANDA_CONVENIO_PRESTADOR,
                                            dia01_real=(conv_sa, pasta_prest) in DIA_01_REAL_CONVENIO_PRESTADOR)
-            return linhas, avisos, aba, detalhe
+            return linhas, avisos, aba, detalhe, lancamentos
         finally:
             wb.close()
     finally:
@@ -924,9 +990,10 @@ def main():
         print(f"== {prestador}")
         for convenio, caminhos in achar_planilha(prestador, a.pasta):
             linhas, avisos, detalhe, abas, modificado, erro = [], [], [], [], None, False
+            lancamentos = None   # aba LANÇAMENTOS (None = nenhuma planilha do convênio tem a aba)
             for caminho, medico_pasta in caminhos:
                 try:
-                    l1, a1, aba1, d1 = ler_planilha(caminho, convenio, medico_pasta or EXECUTANTE_PADRAO.get(prestador))
+                    l1, a1, aba1, d1, lanc1 = ler_planilha(caminho, convenio, medico_pasta or EXECUTANTE_PADRAO.get(prestador))
                 except Exception as e:  # planilha aberta/corrompida: segue com as outras
                     print(f"  ! {convenio}: não consegui ler {os.path.basename(caminho)} ({e})", file=sys.stderr)
                     erro = True
@@ -936,6 +1003,8 @@ def main():
                     if med:
                         l["medico"] = med
                 linhas += l1; avisos += a1; detalhe += d1
+                if lanc1 is not None:
+                    lancamentos = (lancamentos or []) + lanc1
                 if aba1: abas.append(aba1)
                 m = dt.datetime.fromtimestamp(os.path.getmtime(caminho)).astimezone().isoformat()
                 modificado = max(modificado or m, m)
@@ -960,6 +1029,10 @@ def main():
                       "arquivo": " + ".join(os.path.basename(c) for c, _ in caminhos),
                       "arquivo_modificado": modificado, "linhas": linhas,
                       "competencias_por_envio": detalhe}
+            if lancamentos is not None:
+                pacote["lancamentos"] = lancamentos
+                print(f"    lançamentos: {len(lancamentos)} linhas (aba LANÇAMENTOS), lançado "
+                      f"{sum(float(x['valor_lancado']) for x in lancamentos if isinstance(x['valor_lancado'], (int, float))):,.2f}")
             if True:  # chamados de qualquer convênio (Gustavo 09/12/2026)
                 chamados = ler_chamados(caminhos)
                 if chamados is not None:
@@ -998,7 +1071,8 @@ def main():
             try:
                 r = portal.sincronizar(pacote)
                 print(f"    -> portal: {r.get('linhas')} linhas gravadas" + (f" (em {r.get('partes')} partes)" if r.get("partes") else "") + (f", {r.get('ignoradas')} ignoradas" if r.get("ignoradas") else "")
-                      + (f", {r.get('chamados')} chamados" if r.get("chamados") else ""))
+                      + (f", {r.get('chamados')} chamados" if r.get("chamados") else "")
+                      + (f", {r.get('lancamentos')} lançamentos" if r.get("lancamentos") is not None else ""))
             except Exception as e:
                 print(f"  ! {convenio}: envio falhou: {e}", file=sys.stderr)
                 falhas += 1

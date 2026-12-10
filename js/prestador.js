@@ -201,7 +201,7 @@
   let P = null;
   function novoEstado(){
     return { usuario: CF().estado.usuario.id, painel: null, atualizado: null, comp: null, convenio: '', faturas: {}, filtroSit: '', busca: '', docs: {},
-      medico: '', medicos: [], semMedico: false, aba: 'painel', abertos: new Set(), recursos: null };
+      medico: '', medicos: [], semMedico: false, aba: 'painel', abertos: new Set(), recursos: null, lanc: null, lancAbertos: new Set() };
   }
 
   // ================================================================ PORTAL DO PRESTADOR
@@ -222,6 +222,7 @@
     if (aba === 'resumo') return telaResumo();
     if (aba === 'lotes') return telaLotes($('#portal'));
     if (aba === 'recursos') return telaRecursos($('#portal'));
+    if (aba === 'lancamentos') return telaLancamentos();
     if (aba === 'protocolos') return telaDocumentos('protocolo');
     if (aba === 'espelhos') return telaDocumentos('espelho');
     if (aba === 'repasses') return telaDocumentos('repasse');
@@ -910,6 +911,93 @@
 
   // sit = chave de SITUACOES ou { nome, classe } (selo do lote com recurso)
   const selo = sit => { const s = typeof sit === 'object' && sit ? sit : SITUACOES[sit] || { nome: sit, classe: '' }; return `<span class="sit ${s.classe}">${h(s.nome)}</span>`; };
+
+  // ---------------------------------------------------------------- lançamentos (Gustavo 10/12/2026)
+  // Atendimentos que o HOSPITAL UNIMED lançou para o médico em outros convênios (Petrobras, Cassi, Assim, Integral,
+  // Particular), pagos pelo espelho da Unimed. Aba LANÇAMENTOS da planilha; a aba só aparece para quem tem linhas.
+  // Um bloco FECHADO por competência (mês do lançamento, mais recente primeiro) com lançado, pago e em aberto.
+  const SIT_LANCAMENTO = {
+    'PAGO': { nome: 'Pago', classe: 'pago' },
+    'PAGO A MENOR': { nome: 'Pago a menor', classe: 'glosado' },
+    'DETALHAMENTO SOLICITADO': { nome: 'Detalhamento solicitado', classe: 'detalhamento' },
+    'AGUARDANDO PAGAMENTO': { nome: 'Aguardando pagamento', classe: 'lanc-aguardando' },
+  };
+  const sitLancamento = st => SIT_LANCAMENTO[semAcentoSt(st)] || { nome: st || 'Aguardando pagamento', classe: st ? '' : 'lanc-aguardando' };
+  const lancPago = l => semAcentoSt(l.status).startsWith('PAGO');
+  function somarLanc(linhas){
+    const t = { lancado: 0, pago: 0, aberto: 0 };
+    linhas.forEach(l => { t.lancado += Number(l.valor_lancado) || 0; t.pago += Number(l.valor_pago) || 0; if (!lancPago(l)) t.aberto += Number(l.valor_lancado) || 0; });
+    return t;
+  }
+
+  async function telaLancamentos(){
+    const caixa = $('#portal');
+    caixa.innerHTML = cabecalho('Lançamentos', 'Atendimentos lançados pelo Hospital Unimed em outros convênios (Petrobras, Cassi, Assim, Integral, Particular), pagos pelo espelho da Unimed. Clique no mês para abrir.')
+      + `<div class="pasta"><div id="lanc-lista"><div class="carregando">Carregando…</div></div></div>`;
+    try {
+      if (!P.lanc) P.lanc = await CF().api('/api/prestador?acao=lancamentos');
+    } catch (e){ $('#lanc-lista').innerHTML = `<div class="vazio"><strong>Não deu para carregar</strong>${h(e.message)}</div>`; return; }
+    const linhas = P.lanc.linhas || [];
+    const alvo = $('#lanc-lista');
+    if (!linhas.length){ alvo.innerHTML = `<div class="vazio"><strong>Nenhum lançamento</strong></div>`; return; }
+    const meses = [];
+    const idx = {};
+    linhas.forEach(l => { if (!idx[l.competencia]){ idx[l.competencia] = { competencia: l.competencia, linhas: [] }; meses.push(idx[l.competencia]); } idx[l.competencia].linhas.push(l); });
+    meses.sort((a, b) => b.competencia.localeCompare(a.competencia));
+    const tg = somarLanc(linhas);
+    const qtd = v => v === null || v === undefined ? '—' : String(v).replace('.', ',');
+    const tabela = m => `
+          <div class="rolagem">
+          <table class="tabela-faturas tabela-lancamentos cartoes-mobile">
+            <thead><tr><th>Data</th><th>Convênio</th><th>Paciente</th><th>Procedimento</th><th>Qtd</th><th>Lançado</th><th>Pago</th><th>Pagamento</th><th>Situação</th><th>Observação</th></tr></thead>
+            <tbody>
+              ${m.linhas.map(l => `
+              <tr>
+                <td class="mono" data-r="Data">${dataBR(l.data_lancamento)}</td>
+                <td data-r="Convênio">${h(l.convenio || '—')}</td>
+                <th scope="row" class="c-pac" data-r="">${h(l.paciente || '—')}</th>
+                <td class="c-proc" data-r="Procedimento"><span class="mono">${h(l.codigo || '')}</span> ${h(l.procedimento || '')}</td>
+                <td class="num" data-r="Qtd">${qtd(l.qtd)}</td>
+                <td class="num" data-r="Lançado">${dinheiro(l.valor_lancado)}</td>
+                <td class="num" data-r="Pago">${l.valor_pago === null ? '—' : dinheiro(l.valor_pago)}</td>
+                <td class="mono" data-r="Pagamento">${l.data_pagamento ? dataBR(l.data_pagamento) : '—'}</td>
+                <td data-r="Situação">${selo(sitLancamento(l.status))}</td>
+                <td class="c-obs" data-r="Observação">${h(l.observacao || '')}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+          </div>`;
+    alvo.innerHTML = `
+      <div class="pasta-barra"><div class="pasta-resumo"><strong>${linhas.length} lançamento${linhas.length === 1 ? '' : 's'}</strong> · lançado ${dinheiro(tg.lancado)} · pago ${dinheiro(tg.pago)} · em aberto ${dinheiro(tg.aberto)}</div></div>
+      ${meses.map(m => {
+        const aberto = P.lancAbertos.has(m.competencia);
+        const t = somarLanc(m.linhas);
+        return `
+        <section class="lote${aberto ? ' aberto' : ''}" data-lanc="${h(m.competencia)}">
+          <button type="button" class="lote-cabeca" aria-expanded="${aberto}" title="${aberto ? 'Fechar' : 'Abrir e ver os lançamentos'}">
+            <span class="lote-id"><span class="seta" aria-hidden="true"></span><strong>${h(compNome(m.competencia))}</strong></span>
+            <span class="lote-tot">
+              <span>${m.linhas.length} lançamento${m.linhas.length === 1 ? '' : 's'}</span>
+              <span>Lançado <b>${dinheiro(t.lancado)}</b></span>
+              <span>Pago <b>${dinheiro(t.pago)}</b></span>
+              <span>Em aberto <b>${dinheiro(t.aberto)}</b></span>
+            </span>
+          </button>
+          ${aberto ? tabela(m) : ''}
+        </section>`;
+      }).join('')}`;
+    alvo.onclick = ev => {
+      const cab = ev.target.closest('.lote-cabeca');
+      if (!cab) return;
+      const sec = cab.closest('.lote'), k = sec.dataset.lanc;
+      const abrir = !sec.classList.contains('aberto');
+      if (abrir){ P.lancAbertos.add(k); sec.insertAdjacentHTML('beforeend', tabela(idx[k])); }
+      else { P.lancAbertos.delete(k); const t = $('.rolagem', sec); if (t) t.remove(); }
+      sec.classList.toggle('aberto', abrir);
+      cab.setAttribute('aria-expanded', String(abrir));
+      cab.title = abrir ? 'Fechar' : 'Abrir e ver os lançamentos';
+    };
+  }
 
   // ---------------------------------------------------------------- protocolos e repasses
   async function telaDocumentos(categoria){

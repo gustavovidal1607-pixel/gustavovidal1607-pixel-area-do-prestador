@@ -552,6 +552,10 @@ button.lote-cabeca:focus-visible{outline:2px solid var(--azul); outline-offset:-
 .sit-lote.negado{background:var(--erro-claro); color:var(--erro);}
 .sit.acatada{background:#ECEFF3; color:#4A5868;}
 .sit.recursado{background:#ECE8FB; color:#4B3A9A;}   /* statusPlanilha (OXIGENIO 09/12): Recursado */
+/* Aba Lançamentos (Gustavo 10/12/2026): detalhamento solicitado amarelo, aguardando azul */
+.sit.detalhamento{background:#FFF4C2; color:#7A5A00;}
+.sit.lanc-aguardando{background:var(--azul-claro); color:var(--azul);}
+.tabela-lancamentos td.c-obs{min-width:220px; font-size:12.5px; color:var(--cinza); white-space:normal;}
 .tabela-lotes .lt-sit .sit{margin:1px 2px 1px 0;}
 /* statusPlanilha (Gustavo 09/12): detalhe da guia numa linha logo abaixo, largura toda, texto corrido */
 .lt-guias tr.lt-obs td{padding:2px 10px 8px 22px; font-size:12px; line-height:1.45; color:var(--cinza); white-space:normal; border-top:0; background:#FAFBFC;}

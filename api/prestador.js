@@ -3,6 +3,7 @@
 //   GET /api/prestador?acao=faturas&mes=AAAA-MM[&convenio=X] -> linhas (procedimentos) do mês
 //   GET /api/prestador?acao=resumo&mes=AAAA-MM     -> resumo por convênio + tipo de guia
 //   GET /api/prestador?acao=recursos               -> recursos de glosa, glosas acatadas e em análise para recurso
+//   GET /api/prestador?acao=lancamentos            -> lançamentos do Hospital Unimed em outros convênios (aba LANÇAMENTOS)
 //   Todas aceitam &medico=NOME (só esse médico), &medico=- (linhas sem médico) ou nada (tudo junto).
 //
 // O prestador só enxerga o próprio cadastro (vem da sessão, nunca do
@@ -100,6 +101,23 @@ module.exports = L.rota(async (req, res) => {
     const [sync] = await db.query(`SELECT quando FROM sincronizacoes WHERE prestador_id = $1 AND convenio = 'BRADESCO'`, [prestadorId]);
     return L.responder(res, 200, { prestador, ano, anos, lotes, totais: somarLotes(lotes), hoje: L.hojeBrasil(),
       atualizado_em: sync && sync.quando, gerado_em: new Date().toISOString() });
+  }
+
+  // Aba "Lançamentos" (Gustavo 10/12/2026): atendimentos que o Hospital Unimed lançou para o médico em outros convênios
+  // (aba LANÇAMENTOS da planilha). Só existe para quem tem lançamentos; para os outros, 404.
+  if (acao === 'lancamentos'){
+    const linhas = await db.query(
+      `SELECT competencia, to_char(data_lancamento, 'YYYY-MM-DD') AS data_lancamento, hora, convenio, conta,
+              to_char(data_entrega, 'YYYY-MM-DD') AS data_entrega, atendimento, paciente, codigo, procedimento, qtd::float8 AS qtd,
+              valor_lancado::float8 AS valor_lancado, valor_pago::float8 AS valor_pago, diferenca::float8 AS diferenca,
+              espelho, doc_espelho, to_char(data_pagamento, 'YYYY-MM-DD') AS data_pagamento, status, observacao
+         FROM lancamentos WHERE prestador_id = $1
+        ORDER BY competencia DESC, data_lancamento, hora, paciente, id`,
+      [prestadorId]
+    );
+    if (!linhas.length) return L.responder(res, 404, { erro: 'Esta aba não existe para este prestador.' });
+    const [sync] = await db.query(`SELECT max(quando) AS quando FROM sincronizacoes WHERE prestador_id = $1`, [prestadorId]);
+    return L.responder(res, 200, { prestador, linhas, atualizado_em: sync && sync.quando });
   }
 
   // Aba "Recursos" (Gustavo 26/11/2026; só quem tem a opção abaRecursos em PERSONALIZACAO, api/_lib.js): recursos de glosa enviados (com a data),
