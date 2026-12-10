@@ -326,11 +326,15 @@
   // ---------------------------------------------------------------- painel
   function telaPainel(){
     const caixa = $('#portal');
-    if (!P.painel.length){
+    // painelTipos (Gustavo 10/12/2026, MARCELO RAPOSO): o Painel conta SÓ esses tipos de guia (Honorário/GIH);
+    // consulta e SADT ficam só na aba Faturas. Números de por_tipo (/api/prestador?acao=painel), mesmo formato.
+    const soTipos = OPC().painelTipos;
+    const basePainel = soTipos ? (P.porTipo || []).filter(l => soTipos.includes(l.tipo)) : P.painel;
+    if (!basePainel.length){
       caixa.innerHTML = cabecalho('Painel', '') + `<div class="painel vazio"><strong>Ainda não há faturamento aqui</strong>Os números aparecem assim que a Faturas Med sincronizar as suas planilhas.</div>`;
       return;
     }
-    const doConv = P.painel.filter(l => !P.convenio || l.convenio === P.convenio);
+    const doConv = basePainel.filter(l => !P.convenio || l.convenio === P.convenio);
     const sel = doConv.filter(l => !P.comp || l.competencia === P.comp);
     const t = somar(sel);
     const atualizado = P.atualizado ? `Atualizado em ${h(CF().quandoBR(P.atualizado))}.` : '';
@@ -341,7 +345,7 @@
         ${tabelaConvenios(sel)}
       </section>`;
     caixa.innerHTML = `
-      ${cabecalho('Painel', `${h(compNome(P.comp))}${P.convenio ? ' · ' + h(P.convenio) : ''}${P.medico ? ' · ' + h(nomeMedico(P.medico)) : ''}. ${atualizado}`, filtros())}
+      ${cabecalho('Painel', `${soTipos ? h(soTipos.map(tipoNome).join(', ')) + ' · ' : ''}${h(compNome(P.comp))}${P.convenio ? ' · ' + h(P.convenio) : ''}${P.medico ? ' · ' + h(nomeMedico(P.medico)) : ''}. ${atualizado}`, filtros())}
       <div class="cartoes">
         ${cartao('Faturado', dinheiro(t.faturado), `${t.guias} guia${t.guias === 1 ? '' : 's'}`, 'faturado')}
         ${cartao('Recebido', dinheiro(t.recebido), t.faturado ? `${pct(t.recebido / t.faturado * 100)} do faturado` : '', 'recebido')}
@@ -349,13 +353,6 @@
         ${cartao('A receber', dinheiro(t.a_receber), 'faturado e ainda não pago', 'areceber')}
         ${cartao('% de glosa', pct(t.pct_glosa), 'glosado ÷ faturado', 'pctglosa')}
       </div>
-      ${OPC().cartoesTipo ? `
-      <section class="painel">
-        <div class="bloco-titulo"><h3>Por tipo de guia · ${h(compNome(P.comp))}</h3></div>
-        <div class="cartoes lotes-cartoes tipo-cartoes tipo-cartoes-painel">
-          ${TIPOS_CARTAO.map(([k, nome]) => cartaoTipo(k, nome, somarTipo(P.porTipo.filter(l => l.tipo === k && (!P.convenio || l.convenio === P.convenio) && (!P.comp || l.competencia === P.comp))), false, `Ver as faturas de ${nome}`)).join('')}
-        </div>
-      </section>` : ''}
       ${!P.convenio ? secaoConvenios : ''}
       <section class="painel bloco-grafico">
         <div class="bloco-titulo">
@@ -375,7 +372,6 @@
     const todos = $('#proximos-todos');
     if (todos) todos.onclick = () => { P.proximosTodos = true; $('#proximos').innerHTML = proximosPagamentos(); };
     desenharGrafico($('#grafico'), doConv);
-    if (OPC().cartoesTipo) ligarCartoesTipo(caixa, k => { P.tipo = k; P.filtroSit = ''; CF().irParaAba('faturas'); });
     $$('[data-ver-faturas]', caixa).forEach(b => b.onclick = () => {
       P.convenio = b.dataset.verFaturas;
       if (!P.comp) P.comp = competencias()[0];
