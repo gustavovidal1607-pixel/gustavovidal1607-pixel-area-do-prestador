@@ -962,12 +962,22 @@
   // Atendimentos que o HOSPITAL UNIMED lançou para o médico em outros convênios (Petrobras, Cassi, Assim, Integral,
   // Particular), pagos pelo espelho da Unimed. Aba LANÇAMENTOS da planilha; a aba só aparece para quem tem linhas.
   // Um bloco FECHADO por competência (mês do lançamento, mais recente primeiro) com lançado, pago e em aberto.
+  // Willian/Gustavo 10/12 (2ª versão): a aba também traz os lançamentos UNIMED (Macaé, Intercâmbio Estadual e Nacional)
+  // e o status RECURSO (lançado há mais de 2 meses e não pago: abrir recurso) = vermelho forte, conta no em aberto.
+  // No topo, cartões por situação (clicáveis, filtram) e filtro de convênio.
   const SIT_LANCAMENTO = {
     'PAGO': { nome: 'Pago', classe: 'pago' },
     'PAGO A MENOR': { nome: 'Pago a menor', classe: 'glosado' },
+    'RECURSO': { nome: 'Recurso', classe: 'lanc-recurso' },
     'DETALHAMENTO SOLICITADO': { nome: 'Detalhamento solicitado', classe: 'detalhamento' },
     'AGUARDANDO PAGAMENTO': { nome: 'Aguardando pagamento', classe: 'lanc-aguardando' },
   };
+  const CARTOES_LANC = [['PAGO', 'Pago', 'recebido'], ['PAGO A MENOR', 'Pago a menor', 'glosado'], ['RECURSO', 'Recurso', 'lanc-recurso'],
+    ['DETALHAMENTO SOLICITADO', 'Detalhamento solicitado', 'lanc-detalhe'], ['AGUARDANDO PAGAMENTO', 'Aguardando pagamento', 'areceber']];
+  const ORDEM_CONV_LANC = ['UNIMED MACAE', 'UNIMED INTERCAMBIO ESTADUAL', 'UNIMED INTERCAMBIO NACIONAL', 'PETROBRAS', 'CASSI', 'CONVENIO ASSIM SAUDE', 'INTEGRAL SAUDE', 'PARTICULAR'];
+  const NOME_CONV_LANC = { 'UNIMED MACAE': 'Unimed Macaé', 'UNIMED INTERCAMBIO ESTADUAL': 'Unimed Intercâmbio Estadual', 'UNIMED INTERCAMBIO NACIONAL': 'Unimed Intercâmbio Nacional',
+    'PETROBRAS': 'Petrobras', 'CASSI': 'Cassi', 'CONVENIO ASSIM SAUDE': 'Assim Saúde', 'INTEGRAL SAUDE': 'Integral Saúde', 'PARTICULAR': 'Particular' };
+  const convLanc = c => NOME_CONV_LANC[semAcentoSt(c)] || c || '—';
   const sitLancamento = st => SIT_LANCAMENTO[semAcentoSt(st)] || { nome: st || 'Aguardando pagamento', classe: st ? '' : 'lanc-aguardando' };
   const lancPago = l => semAcentoSt(l.status).startsWith('PAGO');
   function somarLanc(linhas){
@@ -978,14 +988,45 @@
 
   async function telaLancamentos(){
     const caixa = $('#portal');
-    caixa.innerHTML = cabecalho('Lançamentos', 'Atendimentos lançados pelo Hospital Unimed em outros convênios (Petrobras, Cassi, Assim, Integral, Particular), pagos pelo espelho da Unimed. Clique no mês para abrir.')
-      + `<div class="pasta"><div id="lanc-lista"><div class="carregando">Carregando…</div></div></div>`;
+    caixa.innerHTML = cabecalho('Lançamentos', 'Atendimentos lançados pelo Hospital Unimed (Unimed e outros convênios: Petrobras, Cassi, Assim, Integral, Particular), pagos pelo espelho da Unimed. Clique no mês para abrir.')
+      + `<div id="lanc-topo"></div><div class="pasta"><div id="lanc-lista"><div class="carregando">Carregando…</div></div></div>`;
     try {
       if (!P.lanc) P.lanc = await CF().api('/api/prestador?acao=lancamentos');
     } catch (e){ $('#lanc-lista').innerHTML = `<div class="vazio"><strong>Não deu para carregar</strong>${h(e.message)}</div>`; return; }
-    const linhas = P.lanc.linhas || [];
-    const alvo = $('#lanc-lista');
-    if (!linhas.length){ alvo.innerHTML = `<div class="vazio"><strong>Nenhum lançamento</strong></div>`; return; }
+    if (P.lancConv === undefined){ P.lancConv = ''; P.lancSit = ''; }
+    desenharLancamentos();
+  }
+
+  function desenharLancamentos(){
+    const todas = P.lanc.linhas || [];
+    const alvo = $('#lanc-lista'), topo = $('#lanc-topo');
+    if (!todas.length){ alvo.innerHTML = `<div class="vazio"><strong>Nenhum lançamento</strong></div>`; return; }
+    const oc = c => { const i = ORDEM_CONV_LANC.indexOf(semAcentoSt(c)); return i < 0 ? ORDEM_CONV_LANC.length : i; };
+    const convs = [...new Set(todas.map(l => l.convenio || ''))].sort((a, b) => oc(a) - oc(b) || a.localeCompare(b));
+    const doConv = todas.filter(l => !P.lancConv || (l.convenio || '') === P.lancConv);
+    const linhas = doConv.filter(l => !P.lancSit || semAcentoSt(l.status) === P.lancSit);
+    const cartaoSit = (k, rotulo, ls, classe) => {
+      const t = somarLanc(ls), ativo = k ? P.lancSit === k : !P.lancSit;
+      return cartao(rotulo, dinheiro(t.lancado), `${ls.length} lançamento${ls.length === 1 ? '' : 's'}${k === 'PAGO' || k === 'PAGO A MENOR' ? ` · pago ${dinheiro(t.pago)}` : ''}`, classe)
+        .replace('<div class="cartao ', `<div role="button" tabindex="0" data-lanc-sit="${h(k)}" title="${k ? (ativo ? 'Clique de novo para ver todos' : 'Clique para ver só esses') : 'Ver todos'}" aria-pressed="${ativo}" class="cartao clicavel ${ativo ? 'ativo ' : ''}`);
+    };
+    topo.innerHTML = `
+      <div class="filtros-portal">
+        <label class="campo"><span>Convênio</span>
+          <select id="lanc-conv"><option value="">Todos</option>${convs.map(c => `<option value="${h(c)}" ${c === P.lancConv ? 'selected' : ''}>${h(convLanc(c))}</option>`).join('')}</select>
+        </label>
+      </div>
+      <div class="cartoes lotes-cartoes lanc-cartoes">
+        ${cartaoSit('', 'Total lançado', doConv, 'faturado')}
+        ${CARTOES_LANC.map(([k, nome, classe]) => cartaoSit(k, nome, doConv.filter(l => semAcentoSt(l.status) === k), classe)).join('')}
+      </div>`;
+    $('#lanc-conv').onchange = ev => { P.lancConv = ev.target.value; desenharLancamentos(); };
+    $$('[data-lanc-sit]', topo).forEach(c => {
+      const ir = () => { const k = c.dataset.lancSit; P.lancSit = k && P.lancSit !== k ? k : ''; desenharLancamentos(); };
+      c.onclick = ir;
+      c.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' '){ ev.preventDefault(); ir(); } };
+    });
+    if (!linhas.length){ alvo.onclick = null; alvo.innerHTML = `<div class="vazio"><strong>Nada com esse filtro</strong>Mude o convênio ou a situação.</div>`; return; }
     const meses = [];
     const idx = {};
     linhas.forEach(l => { if (!idx[l.competencia]){ idx[l.competencia] = { competencia: l.competencia, linhas: [] }; meses.push(idx[l.competencia]); } idx[l.competencia].linhas.push(l); });
@@ -1000,7 +1041,7 @@
               ${m.linhas.map(l => `
               <tr>
                 <td class="mono" data-r="Data">${dataBR(l.data_lancamento)}</td>
-                <td data-r="Convênio">${h(l.convenio || '—')}</td>
+                <td data-r="Convênio">${h(convLanc(l.convenio))}</td>
                 <th scope="row" class="c-pac" data-r="">${h(l.paciente || '—')}</th>
                 <td class="c-proc" data-r="Procedimento"><span class="mono">${h(l.codigo || '')}</span> ${h(l.procedimento || '')}</td>
                 <td class="num" data-r="Qtd">${qtd(l.qtd)}</td>
@@ -1014,7 +1055,7 @@
           </table>
           </div>`;
     alvo.innerHTML = `
-      <div class="pasta-barra"><div class="pasta-resumo"><strong>${linhas.length} lançamento${linhas.length === 1 ? '' : 's'}</strong> · lançado ${dinheiro(tg.lancado)} · pago ${dinheiro(tg.pago)} · em aberto ${dinheiro(tg.aberto)}</div></div>
+      <div class="pasta-barra"><div class="pasta-resumo"><strong>${linhas.length} lançamento${linhas.length === 1 ? '' : 's'}</strong>${P.lancConv ? ` · ${h(convLanc(P.lancConv))}` : ''}${P.lancSit ? ` · ${h(sitLancamento(P.lancSit).nome)}` : ''} · lançado ${dinheiro(tg.lancado)} · pago ${dinheiro(tg.pago)} · em aberto ${dinheiro(tg.aberto)}</div></div>
       ${meses.map(m => {
         const aberto = P.lancAbertos.has(m.competencia);
         const t = somarLanc(m.linhas);
