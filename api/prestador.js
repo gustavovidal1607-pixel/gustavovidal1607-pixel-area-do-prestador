@@ -66,7 +66,20 @@ module.exports = L.rota(async (req, res) => {
         ORDER BY COALESCE(x.previsao_protocolo, x.previsao_lote) NULLS LAST, x.convenio, x.lote`,
       [prestadorId, medico]
     );
-    return L.responder(res, 200, { prestador, linhas, proximos, hoje: L.hojeBrasil(), atualizado_em: sync && sync.quando, ...infoMedico });
+    // Cartões por tipo de guia (opção cartoesTipo — Gustavo 10/12/2026, MARCELO RAPOSO): mesmos números por tipo.
+    const porTipo = !L.opcoesPrestador(prestador.nome).cartoesTipo ? undefined : await db.query(
+      `SELECT competencia, convenio, tipo,
+              count(DISTINCT COALESCE(guia, 'linha-' || id))::int AS guias,
+              COALESCE(sum(faturado), 0)::float8 AS faturado,
+              COALESCE(sum(recebido), 0)::float8 AS recebido,
+              COALESCE(sum(GREATEST(glosado, 0)), 0)::float8 AS glosado,
+              COALESCE(sum(GREATEST(glosado, 0)) FILTER (WHERE upper(status) LIKE 'ACATAD%'), 0)::float8 AS acatado,
+              COALESCE(sum(faturado) FILTER (WHERE situacao = 'aguardando'), 0)::float8 AS a_receber
+         FROM producao WHERE prestador_id = $1 AND ($2::text IS NULL OR ($2 = '-' AND medico IS NULL) OR medico = $2)
+        GROUP BY competencia, convenio, tipo`,
+      [prestadorId, medico]
+    );
+    return L.responder(res, 200, { prestador, linhas, por_tipo: porTipo, proximos, hoje: L.hojeBrasil(), atualizado_em: sync && sync.quando, ...infoMedico });
   }
 
   // Aba exclusiva "Lotes Bradesco" (só quem tem a aba: PATHOLOGY). Lotes do ano pela data de envio.

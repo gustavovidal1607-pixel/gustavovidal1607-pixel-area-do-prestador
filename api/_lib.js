@@ -38,9 +38,14 @@ const ABAS_EXCLUSIVAS = { 'PATHOLOGY': ['lotes'] };
 //   lotesTabela        Faturas: cada LOTE é uma linha fechada de tabela (convênio, lote, envio, competência, tipo, guias,
 //                      faturado, recebido, glosado, situação); clicar abre as guias (paciente, guia, senha, data, código,
 //                      procedimento, qtd, valores, situação) logo abaixo, clicar de novo fecha
+//   cartoesTipo        Faturas e Painel: cartões clicáveis por tipo de guia (Consulta, SADT, Honorário/GIH), no padrão
+//                      dos cartões da aba Lotes Bradesco; no Faturas filtram, no Painel abrem Faturas já filtrada
+//   faturasAbertas     Faturas: os blocos (convênio/lote) já vêm ABERTOS; clicar fecha
+//   filtroAcatadas     Faturas: filtro "Acatadas" e as situações pelo selo da linha (Glosadas não inclui as acatadas)
 const PERSONALIZACAO = {
   'INTEGRADA INFANTIL': { abaRecursos: true, lotesFechados: true, atencaoEmAnalise: true, historicoGuia: true, seloLoteRecurso: true, acatadoComoAcatado: true, cartoesRecursoClicaveis: true },   // Gustavo 26/11
-  'MARCELO RAPOSO': { faturasPorConvenio: true },   // Gustavo 03/12 (Unimed Macaé / Intercâmbio separadas no sync)
+  'MARCELO RAPOSO': { faturasPorConvenio: true,     // Gustavo 03/12 (Unimed Macaé / Intercâmbio separadas no sync)
+    cartoesTipo: true, faturasAbertas: true, acatadoComoAcatado: true, filtroAcatadas: true },   // Gustavo 10/12
   'NILTON': { faturasPorConvenio: true },           // Gustavo 03/12
   'OXIGENIO': { lotesTabela: true, statusPlanilha: true },   // Gustavo 09/12: lote = uma linha clicável; STATUS da planilha manda
   'FACIAL CARE': { lotesTabela: true, statusPlanilha: true },   // Gustavo 09/12: mesma visualização da OXIGENIO

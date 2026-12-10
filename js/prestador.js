@@ -201,7 +201,8 @@
   let P = null;
   function novoEstado(){
     return { usuario: CF().estado.usuario.id, painel: null, atualizado: null, comp: null, convenio: '', faturas: {}, filtroSit: '', busca: '', docs: {},
-      medico: '', medicos: [], semMedico: false, aba: 'painel', abertos: new Set(), recursos: null, lanc: null, lancAbertos: new Set() };
+      medico: '', medicos: [], semMedico: false, aba: 'painel', abertos: new Set(), fechados: new Set(), tipo: '', porTipo: [],
+      recursos: null, lanc: null, lancAbertos: new Set() };
   }
 
   // ================================================================ PORTAL DO PRESTADOR
@@ -212,7 +213,7 @@
     try {
       if (!P.painel){
         const r = await CF().api(`/api/prestador?acao=painel${qMedico()}`);
-        P.painel = r.linhas; P.atualizado = r.atualizado_em; P.proximos = r.proximos || []; P.hoje = r.hoje;
+        P.painel = r.linhas; P.atualizado = r.atualizado_em; P.proximos = r.proximos || []; P.hoje = r.hoje; P.porTipo = r.por_tipo || [];
         P.medicos = r.medicos || []; P.semMedico = !!r.sem_medico;
         const comps = competencias();
         if (P.comp === null) P.comp = comps[0] || '';
@@ -231,6 +232,12 @@
 
   const competencias = () => Array.from(new Set(P.painel.map(l => l.competencia))).sort().reverse();
   const conveniosDoPainel = () => Array.from(new Set(P.painel.map(l => l.convenio))).sort();
+
+  function somarTipo(linhas){
+    const t = { faturado: 0, recebido: 0, glosado: 0, acatado: 0, a_receber: 0, guias: 0 };
+    linhas.forEach(l => { for (const k in t) t[k] += Number(l[k]) || 0; });
+    return t;
+  }
 
   function somar(linhas){
     const t = { faturado: 0, recebido: 0, glosado: 0, a_receber: 0, guias: 0, procedimentos: 0 };
@@ -299,6 +306,23 @@
       </div>`;
   }
 
+  // ---------------------------------------------------------------- cartões por tipo de guia (opção cartoesTipo)
+  // Gustavo 10/12/2026 (MARCELO RAPOSO): Consulta, SADT e Honorário (GIH) em cartões clicáveis no padrão dos
+  // cartões da aba Lotes Bradesco. Faturado em destaque; embaixo recebido, glosado (com o acatado) e a receber.
+  const TIPOS_CARTAO = [['CONSULTA', 'Consulta'], ['SADT', 'SADT'], ['HONORÁRIO', 'Honorário (GIH)']];
+  function cartaoTipo(k, rotulo, t, ativo, dica){
+    const sub = [`${t.guias} guia${t.guias === 1 ? '' : 's'}`, `recebido ${dinheiro(t.recebido)}`,
+      `glosado ${dinheiro(t.glosado)}${t.acatado >= 0.005 ? ` (acatado ${dinheiro(t.acatado)})` : ''}`, `a receber ${dinheiro(t.a_receber)}`].join(' · ');
+    return cartao(rotulo, dinheiro(t.faturado), sub, k ? 'tipo-guia' : 'faturado').replace('<div class="cartao ',
+      `<div role="button" tabindex="0" data-tipo-cartao="${h(k)}" title="${h(dica)}" aria-pressed="${ativo ? 'true' : 'false'}" class="cartao clicavel ${ativo ? 'ativo ' : ''}`);
+  }
+  function ligarCartoesTipo(caixa, ir){
+    $$('[data-tipo-cartao]', caixa).forEach(c => {
+      c.onclick = () => ir(c.dataset.tipoCartao);
+      c.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' '){ ev.preventDefault(); ir(c.dataset.tipoCartao); } };
+    });
+  }
+
   // ---------------------------------------------------------------- painel
   function telaPainel(){
     const caixa = $('#portal');
@@ -325,6 +349,13 @@
         ${cartao('A receber', dinheiro(t.a_receber), 'faturado e ainda não pago', 'areceber')}
         ${cartao('% de glosa', pct(t.pct_glosa), 'glosado ÷ faturado', 'pctglosa')}
       </div>
+      ${OPC().cartoesTipo ? `
+      <section class="painel">
+        <div class="bloco-titulo"><h3>Por tipo de guia · ${h(compNome(P.comp))}</h3></div>
+        <div class="cartoes lotes-cartoes tipo-cartoes tipo-cartoes-painel">
+          ${TIPOS_CARTAO.map(([k, nome]) => cartaoTipo(k, nome, somarTipo(P.porTipo.filter(l => l.tipo === k && (!P.convenio || l.convenio === P.convenio) && (!P.comp || l.competencia === P.comp))), false, `Ver as faturas de ${nome}`)).join('')}
+        </div>
+      </section>` : ''}
       ${!P.convenio ? secaoConvenios : ''}
       <section class="painel bloco-grafico">
         <div class="bloco-titulo">
@@ -344,6 +375,7 @@
     const todos = $('#proximos-todos');
     if (todos) todos.onclick = () => { P.proximosTodos = true; $('#proximos').innerHTML = proximosPagamentos(); };
     desenharGrafico($('#grafico'), doConv);
+    if (OPC().cartoesTipo) ligarCartoesTipo(caixa, k => { P.tipo = k; P.filtroSit = ''; CF().irParaAba('faturas'); });
     $$('[data-ver-faturas]', caixa).forEach(b => b.onclick = () => {
       P.convenio = b.dataset.verFaturas;
       if (!P.comp) P.comp = competencias()[0];
@@ -528,6 +560,7 @@
     }
     caixa.innerHTML = `
       ${cabecalho('Faturas', OPC().faturasPorConvenio ? 'Atendimentos da competência por convênio, com a situação de cada procedimento. Clique no convênio para abrir.' : 'Lotes e guias da competência, com a situação de cada procedimento.', filtros({ todas: true }))}
+      ${OPC().cartoesTipo ? `<div class="cartoes lotes-cartoes tipo-cartoes" id="fat-tipos"></div>` : ''}
       <div class="pasta faturas-pasta">
         <div class="pasta-barra">
           <div class="pasta-resumo" id="fat-resumo"></div>
@@ -535,7 +568,7 @@
             <div class="segmento rolavel" role="group" aria-label="Situação">
               ${(OPC().statusPlanilha
                 ? [['', 'Todas'], ['pago', 'Pagas'], ['aguardando', 'Aguardando'], ['recursado', 'Recursadas'], ['acatada', 'Acatadas'], ['analise', 'Em análise'], ['glosado', 'Glosadas']]
-                : [['', 'Todas'], ['pago', 'Pagas'], ['parcial', 'Parciais'], ['glosado', 'Glosadas'], ...(OPC().atencaoEmAnalise ? [['analise', 'Em análise p/ recurso']] : []), ['aguardando', 'Aguardando']]).map(([v, n]) =>
+                : [['', 'Todas'], ['pago', 'Pagas'], ['parcial', 'Parciais'], ['glosado', 'Glosadas'], ...(OPC().filtroAcatadas ? [['acatada', 'Acatadas']] : []), ...(OPC().atencaoEmAnalise ? [['analise', 'Em análise p/ recurso']] : []), ['aguardando', 'Aguardando']]).map(([v, n]) =>
                 `<button type="button" data-sit="${v}" aria-pressed="${P.filtroSit === v}">${n}</button>`).join('')}
             </div>
             <input type="search" id="fat-busca" placeholder="Buscar paciente ou guia" value="${h(P.busca)}" aria-label="Buscar paciente ou guia">
@@ -569,14 +602,23 @@
 
   function listaFaturas(){
     const fonte = P.comp ? (P.faturas[P.comp] || []) : competencias().flatMap(c => (P.faturas[c] || []).map(l => ({ ...l, competencia: c })));
-    const todas = fonte.filter(l => !P.convenio || l.convenio === P.convenio);
+    const doConv = fonte.filter(l => !P.convenio || l.convenio === P.convenio);
+    // cartoesTipo (Gustavo 10/12): cartões Consulta / SADT / Honorário filtram a lista; clicar de novo (ou em Todos) limpa.
+    const tiposCx = $('#fat-tipos');
+    if (tiposCx){
+      const tot = ls => ({ ...somarTipo(ls.map(linhaTipo)), guias: new Set(ls.map(l => `${l.convenio}|${l.guia}`)).size });
+      tiposCx.innerHTML = cartaoTipo('', 'Todos os tipos', tot(doConv), !P.tipo, 'Ver todos os tipos')
+        + TIPOS_CARTAO.map(([k, nome]) => cartaoTipo(k, nome, tot(doConv.filter(l => l.tipo === k)), P.tipo === k, P.tipo === k ? 'Clique de novo para ver todos' : `Ver só ${nome}`)).join('');
+      ligarCartoesTipo(tiposCx, k => { P.tipo = k && P.tipo !== k ? k : ''; listaFaturas(); });
+    }
+    const todas = OPC().cartoesTipo && P.tipo ? doConv.filter(l => l.tipo === P.tipo) : doConv;
     const b = P.busca.trim().toUpperCase();
-    const chaveFiltro = l => OPC().statusPlanilha && statusDaLinha(l);   // statusPlanilha: filtra pelo STATUS
+    const chaveFiltro = l => (OPC().statusPlanilha && statusDaLinha(l)) || (OPC().filtroAcatadas && sitLinha(l));   // statusPlanilha: filtra pelo STATUS
     const lista = todas.filter(l => (!P.filtroSit || (chaveFiltro(l) ? chaveFiltro(l) === P.filtroSit : (l.situacao === P.filtroSit || sitLinha(l) === P.filtroSit)))
       && (!b || String(l.paciente || '').toUpperCase().includes(b) || String(l.guia || '').includes(b)));
     const t = somar(todas.map(l => ({ faturado: l.faturado, recebido: l.recebido, glosado: Math.max(0, l.glosado || 0), a_receber: l.situacao === 'aguardando' ? l.faturado : 0 })));
     const guias = new Set(todas.map(l => `${l.convenio}|${l.guia}`)).size;
-    $('#fat-resumo').innerHTML = `<strong>${h(compNome(P.comp))}</strong> · ${guias} guia${guias === 1 ? '' : 's'} · faturado ${dinheiro(t.faturado)} · recebido ${dinheiro(t.recebido)}`;
+    $('#fat-resumo').innerHTML = `<strong>${h(compNome(P.comp))}</strong>${OPC().cartoesTipo && P.tipo ? ` · ${h(tipoNome(P.tipo))}` : ''} · ${guias} guia${guias === 1 ? '' : 's'} · faturado ${dinheiro(t.faturado)} · recebido ${dinheiro(t.recebido)}`;
     const alvo = $('#fat-lista');
     if (!lista.length){
       alvo.innerHTML = `<div class="vazio"><strong>${todas.length ? 'Nada com esse filtro' : 'Nada nesta competência'}</strong>${todas.length ? 'Mude a situação ou limpe a busca.' : 'Escolha outra competência ou convênio.'}</div>`;
@@ -610,7 +652,7 @@
     if (!OPC().lotesFechados && !porConv){ alvo.onclick = null; alvo.innerHTML = grupos.map(loteAberto).join(''); return; }
     alvo.innerHTML = grupos.map(g => {
       const chaveLote = `${g.competencia}|${g.convenio}|${g.lote || ''}`;
-      const aberto = abrirTodos || P.abertos.has(chaveLote);
+      const aberto = abrirTodos || (OPC().faturasAbertas ? !P.fechados.has(chaveLote) : P.abertos.has(chaveLote));
       const tg = somar(g.linhas.map(l => ({ faturado: l.faturado, recebido: l.recebido, glosado: Math.max(0, l.glosado || 0), a_receber: l.situacao === 'aguardando' ? l.faturado : 0 })));
       const nGuias = new Set(g.linhas.map(l => l.guia)).size;
       const sitLote = situacaoLote(g.linhas);
@@ -643,13 +685,17 @@
       const sec = cab.closest('.lote'), k = sec.dataset.lote;
       const g = grupos.find(x => `${x.competencia}|${x.convenio}|${x.lote || ''}` === k);
       const abrir = !sec.classList.contains('aberto');
-      if (abrir){ P.abertos.add(k); sec.insertAdjacentHTML('beforeend', tabelaLote(g)); }
-      else { P.abertos.delete(k); const t = $('.rolagem', sec); if (t) t.remove(); }
+      if (abrir){ P.abertos.add(k); P.fechados.delete(k); sec.insertAdjacentHTML('beforeend', tabelaLote(g)); }
+      else { P.abertos.delete(k); P.fechados.add(k); const t = $('.rolagem', sec); if (t) t.remove(); }
       sec.classList.toggle('aberto', abrir);
       cab.setAttribute('aria-expanded', String(abrir));
       cab.title = abrir ? dicaFechar : dicaAbrir;
     };
   }
+
+  // linha de Faturas no formato dos cartões por tipo (glosa negativa da Unimed não conta; acatado = STATUS ACATADO)
+  const linhaTipo = l => ({ faturado: l.faturado, recebido: l.recebido, glosado: Math.max(0, l.glosado || 0),
+    acatado: semAcentoSt(l.status).startsWith('ACATAD') ? Math.max(0, l.glosado || 0) : 0, a_receber: l.situacao === 'aguardando' ? l.faturado : 0, guias: 0 });
 
   // Opção lotesTabela (Gustavo 09/12, OXIGENIO): cada lote é UMA linha fechada de uma tabela (convênio, lote, envio,
   // competência, tipo, guias, faturado, recebido, glosado, situação); clicar abre as guias logo abaixo, clicar de novo fecha.

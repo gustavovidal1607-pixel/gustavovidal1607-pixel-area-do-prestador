@@ -802,6 +802,10 @@ body.com-resumo{overflow:hidden;}
 .lotes-cartoes .cartao.clicavel{cursor:pointer; transition:box-shadow .15s; outline:none;}
 .lotes-cartoes .cartao.clicavel:hover, .lotes-cartoes .cartao.clicavel:focus-visible{box-shadow:0 0 0 2px var(--linha), var(--sombra);}
 .lotes-cartoes .cartao.ativo{box-shadow:0 0 0 2px var(--tinta), var(--sombra); background:#F4F7FB;}
+/* Cartões por tipo de guia (opção cartoesTipo, Gustavo 10/12/2026 — MARCELO RAPOSO) */
+.tipo-cartoes{grid-template-columns:repeat(4, minmax(0, 1fr)); margin-bottom:14px;}
+.tipo-cartoes-painel{grid-template-columns:repeat(3, minmax(0, 1fr)); padding:0 16px 16px; margin:0;}
+.cartao.tipo-guia{border-top-color:var(--azul);}
 .lotes-filtro-cartao{margin:-4px 0 10px; font-size:13px; color:var(--cinza);}
 .lotes-filtro-cartao b{color:var(--tinta);}
 .planilha-lotes{padding:0; overflow:hidden;}
