@@ -970,26 +970,55 @@
   // Willian/Gustavo 10/12 (2ª versão): a aba também traz os lançamentos UNIMED (Macaé, Intercâmbio Estadual e Nacional)
   // e o status RECURSO (lançado há mais de 2 meses e não pago: abrir recurso) = vermelho forte, conta no em aberto.
   // No topo, cartões por situação (clicáveis, filtram) e filtro de convênio.
+  // Gustavo 10/12 (3ª versão): não existe mais PAGO A MENOR (pago a menor = RECURSO; o que vier antigo entra no recurso).
+  // O cartão RECURSO junta o fluxo: RECURSO (a abrir) -> RECURSO REALIZADO (data) -> RECURSO PAGO / RECURSO NEGADO.
+  // Em aberto = RECURSO, RECURSO REALIZADO, DETALHAMENTO, AGUARDANDO (lançado - o que já foi pago);
+  // RECURSO PAGO conta como pago; RECURSO NEGADO = glosa (fora do em aberto).
   const SIT_LANCAMENTO = {
     'PAGO': { nome: 'Pago', classe: 'pago' },
-    'PAGO A MENOR': { nome: 'Pago a menor', classe: 'glosado' },
-    'RECURSO': { nome: 'Recurso', classe: 'lanc-recurso' },
+    'RECURSO': { nome: 'Recurso a abrir', classe: 'lanc-recurso' },
+    'PAGO A MENOR': { nome: 'Recurso a abrir', classe: 'lanc-recurso' },
+    'RECURSO REALIZADO': { nome: 'Recurso realizado', classe: 'recursado' },
+    'RECURSO PAGO': { nome: 'Recurso pago', classe: 'pago' },
+    'RECURSO NEGADO': { nome: 'Recurso negado', classe: 'lanc-negado' },
     'DETALHAMENTO SOLICITADO': { nome: 'Detalhamento solicitado', classe: 'detalhamento' },
     'AGUARDANDO PAGAMENTO': { nome: 'Aguardando pagamento', classe: 'lanc-aguardando' },
   };
-  const CARTOES_LANC = [['PAGO', 'Pago', 'recebido'], ['PAGO A MENOR', 'Pago a menor', 'glosado'], ['RECURSO', 'Recurso', 'lanc-recurso'],
+  const CARTOES_LANC = [['PAGO', 'Pago', 'recebido'], ['RECURSO', 'Recurso', 'lanc-recurso'],
     ['DETALHAMENTO SOLICITADO', 'Detalhamento solicitado', 'lanc-detalhe'], ['AGUARDANDO PAGAMENTO', 'Aguardando pagamento', 'areceber']];
+  const ETAPAS_RECURSO = [['RECURSO', 'a abrir'], ['RECURSO REALIZADO', 'realizado', 'realizados'], ['RECURSO PAGO', 'pago', 'pagos'], ['RECURSO NEGADO', 'negado', 'negados']];
+  // etapa do recurso da linha (null = não é recurso); PAGO A MENOR antigo = recurso a abrir
+  const etapaRecurso = l => {
+    const st = semAcentoSt(l.status);
+    if (st === 'PAGO A MENOR') return 'RECURSO';
+    if (!st.startsWith('RECURSO')) return null;
+    return ['RECURSO PAGO', 'RECURSO NEGADO', 'RECURSO REALIZADO'].find(e => st.startsWith(e)) || 'RECURSO';
+  };
+  const grupoLanc = l => etapaRecurso(l) ? 'RECURSO' : semAcentoSt(l.status);
   const ORDEM_CONV_LANC = ['UNIMED MACAE', 'UNIMED INTERCAMBIO ESTADUAL', 'UNIMED INTERCAMBIO NACIONAL', 'PETROBRAS', 'CASSI', 'CONVENIO ASSIM SAUDE', 'INTEGRAL SAUDE', 'PARTICULAR'];
   const NOME_CONV_LANC = { 'UNIMED MACAE': 'Unimed Macaé', 'UNIMED INTERCAMBIO ESTADUAL': 'Unimed Intercâmbio Estadual', 'UNIMED INTERCAMBIO NACIONAL': 'Unimed Intercâmbio Nacional',
     'PETROBRAS': 'Petrobras', 'CASSI': 'Cassi', 'CONVENIO ASSIM SAUDE': 'Assim Saúde', 'INTEGRAL SAUDE': 'Integral Saúde', 'PARTICULAR': 'Particular' };
   const convLanc = c => NOME_CONV_LANC[semAcentoSt(c)] || c || '—';
-  const sitLancamento = st => SIT_LANCAMENTO[semAcentoSt(st)] || { nome: st || 'Aguardando pagamento', classe: st ? '' : 'lanc-aguardando' };
-  const lancPago = l => semAcentoSt(l.status).startsWith('PAGO');
+  const sitLancamento = st => SIT_LANCAMENTO[semAcentoSt(st)] || SIT_LANCAMENTO[etapaRecurso({ status: st }) || ''] || { nome: st || 'Aguardando pagamento', classe: st ? '' : 'lanc-aguardando' };
+  const pagoLanc = l => (Number(l.valor_pago) || 0) + (Number(l.recurso_valor_pago) || 0);
   function somarLanc(linhas){
-    const t = { lancado: 0, pago: 0, aberto: 0 };
-    linhas.forEach(l => { t.lancado += Number(l.valor_lancado) || 0; t.pago += Number(l.valor_pago) || 0; if (!lancPago(l)) t.aberto += Number(l.valor_lancado) || 0; });
+    const t = { lancado: 0, pago: 0, aberto: 0, glosa: 0 };
+    linhas.forEach(l => {
+      const lanc = Number(l.valor_lancado) || 0, pago = pagoLanc(l), st = semAcentoSt(l.status), et = etapaRecurso(l);
+      t.lancado += lanc; t.pago += pago;
+      if (et === 'RECURSO NEGADO') t.glosa += Math.max(0, lanc - pago);
+      else if (st !== 'PAGO' && et !== 'RECURSO PAGO') t.aberto += Math.max(0, lanc - pago);
+    });
     return t;
   }
+  // detalhe do recurso embaixo do selo: data do recurso, valor e data do pagamento do recurso
+  const detalheRecurso = l => {
+    const p = [];
+    if (l.recurso_data) p.push(`recurso feito em ${dataBR(l.recurso_data)}`);
+    if (l.recurso_valor_pago !== null && l.recurso_valor_pago !== undefined) p.push(`pago no recurso ${dinheiro(l.recurso_valor_pago)}${l.recurso_data_pagamento ? ` em ${dataBR(l.recurso_data_pagamento)}` : ''}`);
+    else if (l.recurso_data_pagamento) p.push(`pago no recurso em ${dataBR(l.recurso_data_pagamento)}`);
+    return p.length ? `<small class="quando bloco">${h(p.join(' · '))}</small>` : '';
+  };
 
   async function telaLancamentos(){
     const caixa = $('#portal');
@@ -1009,10 +1038,12 @@
     const oc = c => { const i = ORDEM_CONV_LANC.indexOf(semAcentoSt(c)); return i < 0 ? ORDEM_CONV_LANC.length : i; };
     const convs = [...new Set(todas.map(l => l.convenio || ''))].sort((a, b) => oc(a) - oc(b) || a.localeCompare(b));
     const doConv = todas.filter(l => !P.lancConv || (l.convenio || '') === P.lancConv);
-    const linhas = doConv.filter(l => !P.lancSit || semAcentoSt(l.status) === P.lancSit);
+    if (P.lancSit && !CARTOES_LANC.some(c => c[0] === P.lancSit)) P.lancSit = '';
+    const linhas = doConv.filter(l => !P.lancSit || grupoLanc(l) === P.lancSit);
     const cartaoSit = (k, rotulo, ls, classe) => {
       const t = somarLanc(ls), ativo = k ? P.lancSit === k : !P.lancSit;
-      return cartao(rotulo, dinheiro(t.lancado), `${ls.length} lançamento${ls.length === 1 ? '' : 's'}${k === 'PAGO' || k === 'PAGO A MENOR' ? ` · pago ${dinheiro(t.pago)}` : ''}`, classe)
+      const etapas = k === 'RECURSO' ? ETAPAS_RECURSO.map(([e, um, varios]) => { const n = ls.filter(l => etapaRecurso(l) === e).length; return n ? `${n} ${n === 1 || !varios ? um : varios}` : ''; }).filter(Boolean) : [];
+      return cartao(rotulo, dinheiro(t.lancado), `${ls.length} lançamento${ls.length === 1 ? '' : 's'}${etapas.length ? ` · ${etapas.join(' · ')}` : ''}${k === 'PAGO' || (k === 'RECURSO' && t.pago >= 0.005) ? ` · pago ${dinheiro(t.pago)}` : ''}`, classe)
         .replace('<div class="cartao ', `<div role="button" tabindex="0" data-lanc-sit="${h(k)}" title="${k ? (ativo ? 'Clique de novo para ver todos' : 'Clique para ver só esses') : 'Ver todos'}" aria-pressed="${ativo}" class="cartao clicavel ${ativo ? 'ativo ' : ''}`);
     };
     topo.innerHTML = `
@@ -1023,7 +1054,7 @@
       </div>
       <div class="cartoes lotes-cartoes lanc-cartoes">
         ${cartaoSit('', 'Total lançado', doConv, 'faturado')}
-        ${CARTOES_LANC.map(([k, nome, classe]) => cartaoSit(k, nome, doConv.filter(l => semAcentoSt(l.status) === k), classe)).join('')}
+        ${CARTOES_LANC.map(([k, nome, classe]) => cartaoSit(k, nome, doConv.filter(l => grupoLanc(l) === k), classe)).join('')}
       </div>`;
     $('#lanc-conv').onchange = ev => { P.lancConv = ev.target.value; desenharLancamentos(); };
     $$('[data-lanc-sit]', topo).forEach(c => {
@@ -1051,16 +1082,16 @@
                 <td class="c-proc" data-r="Procedimento"><span class="mono">${h(l.codigo || '')}</span> ${h(l.procedimento || '')}</td>
                 <td class="num" data-r="Qtd">${qtd(l.qtd)}</td>
                 <td class="num" data-r="Lançado">${dinheiro(l.valor_lancado)}</td>
-                <td class="num" data-r="Pago">${l.valor_pago === null ? '—' : dinheiro(l.valor_pago)}</td>
+                <td class="num" data-r="Pago">${l.valor_pago === null && (l.recurso_valor_pago === null || l.recurso_valor_pago === undefined) ? '—' : dinheiro(pagoLanc(l))}</td>
                 <td class="mono" data-r="Pagamento">${l.data_pagamento ? dataBR(l.data_pagamento) : '—'}</td>
-                <td data-r="Situação">${selo(sitLancamento(l.status))}</td>
+                <td data-r="Situação">${selo(sitLancamento(l.status))}${etapaRecurso(l) ? detalheRecurso(l) : ''}</td>
                 <td class="c-obs" data-r="Observação">${h(l.observacao || '')}</td>
               </tr>`).join('')}
             </tbody>
           </table>
           </div>`;
     alvo.innerHTML = `
-      <div class="pasta-barra"><div class="pasta-resumo"><strong>${linhas.length} lançamento${linhas.length === 1 ? '' : 's'}</strong>${P.lancConv ? ` · ${h(convLanc(P.lancConv))}` : ''}${P.lancSit ? ` · ${h(sitLancamento(P.lancSit).nome)}` : ''} · lançado ${dinheiro(tg.lancado)} · pago ${dinheiro(tg.pago)} · em aberto ${dinheiro(tg.aberto)}</div></div>
+      <div class="pasta-barra"><div class="pasta-resumo"><strong>${linhas.length} lançamento${linhas.length === 1 ? '' : 's'}</strong>${P.lancConv ? ` · ${h(convLanc(P.lancConv))}` : ''}${P.lancSit ? ` · ${h((CARTOES_LANC.find(c => c[0] === P.lancSit) || [, P.lancSit])[1])}` : ''} · lançado ${dinheiro(tg.lancado)} · pago ${dinheiro(tg.pago)} · em aberto ${dinheiro(tg.aberto)}${tg.glosa >= 0.005 ? ` · recurso negado ${dinheiro(tg.glosa)}` : ''}</div></div>
       ${meses.map(m => {
         const aberto = P.lancAbertos.has(m.competencia);
         const t = somarLanc(m.linhas);
@@ -1073,6 +1104,7 @@
               <span>Lançado <b>${dinheiro(t.lancado)}</b></span>
               <span>Pago <b>${dinheiro(t.pago)}</b></span>
               <span>Em aberto <b>${dinheiro(t.aberto)}</b></span>
+              ${t.glosa >= 0.005 ? `<span>Recurso negado <b>${dinheiro(t.glosa)}</b></span>` : ''}
             </span>
           </button>
           ${aberto ? tabela(m) : ''}

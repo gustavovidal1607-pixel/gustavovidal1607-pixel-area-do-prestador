@@ -111,12 +111,15 @@ module.exports = L.rota(async (req, res) => {
   const trocaLancamentos = lancamentos ? [
     [`DELETE FROM lancamentos WHERE prestador_id = $1 AND fonte = $2`, [prestador.id, convenio]],
     [`INSERT INTO lancamentos (prestador_id, fonte, competencia, data_lancamento, hora, convenio, conta, data_entrega, atendimento,
-        paciente, codigo, procedimento, qtd, valor_lancado, valor_pago, diferenca, espelho, doc_espelho, data_pagamento, status, observacao)
+        paciente, codigo, procedimento, qtd, valor_lancado, valor_pago, diferenca, espelho, doc_espelho, data_pagamento, status, observacao,
+        recurso_data, recurso_valor_pago, recurso_data_pagamento)
       SELECT $1, $2, competencia, data_lancamento, hora, convenio, conta, data_entrega, atendimento,
-             paciente, codigo, procedimento, qtd, valor_lancado, valor_pago, diferenca, espelho, doc_espelho, data_pagamento, status, observacao
+             paciente, codigo, procedimento, qtd, valor_lancado, valor_pago, diferenca, espelho, doc_espelho, data_pagamento, status, observacao,
+             recurso_data, recurso_valor_pago, recurso_data_pagamento
         FROM json_to_recordset($3::json) AS x(competencia text, data_lancamento date, hora text, convenio text, conta text, data_entrega date,
              atendimento text, paciente text, codigo text, procedimento text, qtd numeric, valor_lancado numeric, valor_pago numeric,
-             diferenca numeric, espelho text, doc_espelho text, data_pagamento date, status text, observacao text)`,
+             diferenca numeric, espelho text, doc_espelho text, data_pagamento date, status text, observacao text,
+             recurso_data date, recurso_valor_pago numeric, recurso_data_pagamento date)`,
       [prestador.id, convenio, JSON.stringify(lancamentos)]],
   ] : [];
   const insercao = (origem) => `INSERT INTO producao (prestador_id, fonte, ${colunas.join(', ')}) ${origem}`;
@@ -257,6 +260,15 @@ function normalizarChamados(lista){
   return Array.from(por.values());
 }
 
+// primeira data dd/mm/aaaa (ou dd/mm/aa) de um texto -> AAAA-MM-DD
+function dataTexto(v){
+  const m = String(v || '').match(/(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2})(?!\d)/);
+  if (!m) return null;
+  const iso = `${m[3].length === 2 ? '20' + m[3] : m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  const d = new Date(iso + 'T12:00:00Z');
+  return !isNaN(d) && d.toISOString().slice(0, 10) === iso ? iso : null;
+}
+
 // Lançamentos (aba LANÇAMENTOS): linha sem competência (nem data do lançamento) ou sem valor lançado fica de fora.
 function normalizarLancamentos(lista){
   const saida = [];
@@ -285,6 +297,10 @@ function normalizarLancamentos(lista){
       data_pagamento: data(x.data_pagamento),
       status: (texto(x.status, 60) || '').toUpperCase() || null,
       observacao: texto(x.observacao, 1000),
+      // fluxo do recurso (Gustavo 10/12): data do recurso (coluna ou "RECURSO REALIZADO ... dd/mm/aaaa" na observação/status)
+      recurso_data: data(x.recurso_data) || dataTexto(x.status) || (/RECURSO REALIZADO/i.test(String(x.status || '')) ? dataTexto(x.observacao) : null),
+      recurso_valor_pago: numero(x.recurso_valor_pago),
+      recurso_data_pagamento: data(x.recurso_data_pagamento),
     });
   }
   return saida;

@@ -264,6 +264,10 @@ function prepararBanco(){
       observacao TEXT
     )`);
     await db.query(`CREATE INDEX IF NOT EXISTS lancamentos_por_prestador ON lancamentos (prestador_id, competencia)`);
+    // Fluxo do recurso do lançamento (Gustavo 10/12/2026): RECURSO -> RECURSO REALIZADO (data) -> RECURSO PAGO / RECURSO NEGADO.
+    await db.query(`ALTER TABLE lancamentos ADD COLUMN IF NOT EXISTS recurso_data DATE`);
+    await db.query(`ALTER TABLE lancamentos ADD COLUMN IF NOT EXISTS recurso_valor_pago NUMERIC(14,2)`);
+    await db.query(`ALTER TABLE lancamentos ADD COLUMN IF NOT EXISTS recurso_data_pagamento DATE`);
     await db.query(`CREATE TABLE IF NOT EXISTS sincronizacoes (
       prestador_id INT NOT NULL REFERENCES prestadores(id) ON DELETE CASCADE,
       convenio TEXT NOT NULL,

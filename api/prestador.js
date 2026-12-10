@@ -126,7 +126,9 @@ module.exports = L.rota(async (req, res) => {
       `SELECT competencia, to_char(data_lancamento, 'YYYY-MM-DD') AS data_lancamento, hora, convenio, conta,
               to_char(data_entrega, 'YYYY-MM-DD') AS data_entrega, atendimento, paciente, codigo, procedimento, qtd::float8 AS qtd,
               valor_lancado::float8 AS valor_lancado, valor_pago::float8 AS valor_pago, diferenca::float8 AS diferenca,
-              espelho, doc_espelho, to_char(data_pagamento, 'YYYY-MM-DD') AS data_pagamento, status, observacao
+              espelho, doc_espelho, to_char(data_pagamento, 'YYYY-MM-DD') AS data_pagamento, status, observacao,
+              to_char(recurso_data, 'YYYY-MM-DD') AS recurso_data, recurso_valor_pago::float8 AS recurso_valor_pago,
+              to_char(recurso_data_pagamento, 'YYYY-MM-DD') AS recurso_data_pagamento
          FROM lancamentos WHERE prestador_id = $1
         ORDER BY competencia DESC, data_lancamento, hora, paciente, id`,
       [prestadorId]

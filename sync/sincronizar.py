@@ -559,6 +559,10 @@ CAMPOS_LANCAMENTOS = {
     "data_pagamento": ["DATA PAGAMENTO", "DATA DO PAGAMENTO"],
     "status": ["STATUS"],
     "observacao": ["OBSERVACAO"],
+    # fluxo do recurso (Gustavo 10/12/2026), colunas opcionais
+    "recurso_data": ["DATA DO RECURSO", "DATA RECURSO"],
+    "recurso_valor_pago": ["VALOR PAGO NO RECURSO", "VALOR PAGO RECURSO"],
+    "recurso_data_pagamento": ["DATA PAGAMENTO RECURSO", "DATA DO PAGAMENTO DO RECURSO", "DATA PAGAMENTO DO RECURSO"],
 }
 
 
