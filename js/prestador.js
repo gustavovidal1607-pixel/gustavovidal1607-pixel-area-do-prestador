@@ -426,10 +426,14 @@
     const nomes = Object.keys(por).sort();
     if (!nomes.length) return `<div class="vazio"><strong>Nada nesta competência</strong>Escolha outra competência acima.</div>`;
     const total = somar(linhas);
+    // painelTipos (Gustavo 10/12/2026): coluna com o tipo de guia mostrado no Painel, logo depois de Guias.
+    const TIPO_PAINEL = { 'HONORÁRIO': 'Honorário' };
+    const tipoCol = OPC().painelTipos ? OPC().painelTipos.map(t => TIPO_PAINEL[t] || tipoNome(t)).join(', ') : null;
     const linha = (nome, t, ehTotal) => `
       <tr class="${ehTotal ? 'total' : ''}">
         <th scope="row" data-r="">${ehTotal ? 'Total' : `<button type="button" class="link" data-ver-faturas="${h(nome)}" title="Ver as faturas">${h(nome)}</button>`}</th>
-        <td data-r="Guias">${t.guias}</td>
+        <td data-r="Guias">${t.guias}</td>${tipoCol ? `
+        <td data-r="Tipo de guia">${h(tipoCol)}</td>` : ''}
         <td data-r="Faturado">${dinheiro(t.faturado)}</td>
         <td data-r="Recebido">${dinheiro(t.recebido)}</td>
         <td data-r="Glosado">${dinheiro(t.glosado)}</td>
@@ -439,7 +443,7 @@
     return `
       <div class="rolagem">
       <table class="tabela-valores cartoes-mobile">
-        <thead><tr><th>Convênio</th><th>Guias</th><th>Faturado</th><th>Recebido</th><th>Glosado</th><th>A receber</th><th>% glosa</th></tr></thead>
+        <thead><tr><th>Convênio</th><th>Guias</th>${tipoCol ? '<th>Tipo de guia</th>' : ''}<th>Faturado</th><th>Recebido</th><th>Glosado</th><th>A receber</th><th>% glosa</th></tr></thead>
         <tbody>${nomes.map(n => linha(n, somar(por[n]))).join('')}</tbody>
         ${nomes.length > 1 ? `<tfoot>${linha('', total, true)}</tfoot>` : ''}
       </table>

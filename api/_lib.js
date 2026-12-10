@@ -50,7 +50,9 @@ const PERSONALIZACAO = {
   'INTEGRADA INFANTIL': { abaRecursos: true, lotesFechados: true, atencaoEmAnalise: true, historicoGuia: true, seloLoteRecurso: true, acatadoComoAcatado: true, cartoesRecursoClicaveis: true },   // Gustavo 26/11
   'MARCELO RAPOSO': { faturasPorConvenio: true, ...PACOTE_HONORARIOS },   // Gustavo 03/12 (Unimed Macaé / Intercâmbio separadas no sync) + 10/12
   'NILTON': { faturasPorConvenio: true, ...PACOTE_HONORARIOS },           // Gustavo 03/12 + 10/12
-  'FERNANDO DE SIQUEIRA': { ...PACOTE_HONORARIOS },                        // Gustavo 10/12 (Fernando Siqueira Baptista)
+  // Fernando: SEM painelTipos por enquanto — as planilhas dele (Bradesco, Petrobras, Unimed) não têm nenhuma guia
+  // GIH/honorário (só consulta e SADT): Painel e Resumo ficariam vazios. Ligar quando houver honorário (10/12).
+  'FERNANDO DE SIQUEIRA': { ...PACOTE_HONORARIOS, painelTipos: undefined },   // Gustavo 10/12 (Fernando Siqueira Baptista)
   'OXIGENIO': { lotesTabela: true, statusPlanilha: true },   // Gustavo 09/12: lote = uma linha clicável; STATUS da planilha manda
   'FACIAL CARE': { lotesTabela: true, statusPlanilha: true },   // Gustavo 09/12: mesma visualização da OXIGENIO
 };
