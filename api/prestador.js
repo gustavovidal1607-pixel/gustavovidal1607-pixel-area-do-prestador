@@ -193,6 +193,9 @@ module.exports = L.rota(async (req, res) => {
   }
 
   if (acao === 'resumo'){
+    // painelTipos (Gustavo 10/12/2026, MARCELO RAPOSO): o Resumo (prévia do que o médico tem a receber pelo que a
+    // Faturas Med fatura) conta SÓ esses tipos de guia (honorários/GIH). Sem a opção = todos os tipos.
+    const soTipos = L.opcoesPrestador(prestador.nome).painelTipos || null;
     const grupos = await db.query(
       `SELECT convenio, tipo,
               count(DISTINCT COALESCE(guia, 'linha-' || id))::int AS guias,
@@ -218,9 +221,10 @@ module.exports = L.rota(async (req, res) => {
               min(to_char(data_lote, 'YYYY-MM-DD')) AS primeiro_envio,
               max(to_char(data_lote, 'YYYY-MM-DD')) AS ultimo_envio
          FROM producao WHERE prestador_id = $1 AND competencia = $2 AND ($3::text IS NULL OR ($3 = '-' AND medico IS NULL) OR medico = $3)
+          AND ($4::text[] IS NULL OR tipo = ANY($4::text[]))
         GROUP BY convenio, tipo
         ORDER BY convenio, CASE tipo WHEN 'CONSULTA' THEN 1 WHEN 'SADT' THEN 2 WHEN 'HONORÁRIO' THEN 3 ELSE 4 END, tipo`,
-      [prestadorId, mes, medico]
+      [prestadorId, mes, medico, soTipos]
     );
     // Mesmas somas do painel (convênio inteiro): subtotais e total da folha batem com o painel.
     const SOMAS = `count(DISTINCT COALESCE(guia, 'linha-' || id))::int AS guias,
@@ -231,15 +235,16 @@ module.exports = L.rota(async (req, res) => {
     const por_convenio = await db.query(
       `SELECT convenio, ${SOMAS}
          FROM producao WHERE prestador_id = $1 AND competencia = $2 AND ($3::text IS NULL OR ($3 = '-' AND medico IS NULL) OR medico = $3)
+          AND ($4::text[] IS NULL OR tipo = ANY($4::text[]))
         GROUP BY convenio ORDER BY convenio`,
-      [prestadorId, mes, medico]
+      [prestadorId, mes, medico, soTipos]
     );
     // Tudo junto numa clínica com médicos: também o total de cada médico.
     const por_medico = !medico && medicos.length ? await db.query(
       `SELECT COALESCE(medico, '') AS medico, ${SOMAS}
-         FROM producao WHERE prestador_id = $1 AND competencia = $2
+         FROM producao WHERE prestador_id = $1 AND competencia = $2 AND ($3::text[] IS NULL OR tipo = ANY($3::text[]))
         GROUP BY COALESCE(medico, '') ORDER BY COALESCE(medico, '') = '', 1`,
-      [prestadorId, mes]) : [];
+      [prestadorId, mes, soTipos]) : [];
     return L.responder(res, 200, { prestador, mes, grupos, por_convenio, por_medico, gerado_em: new Date().toISOString(), ...infoMedico });
   }
 

@@ -231,6 +231,10 @@
   }
 
   const competencias = () => Array.from(new Set(P.painel.map(l => l.competencia))).sort().reverse();
+  // Painel e Resumo com painelTipos (MARCELO RAPOSO, Gustavo 10/12): só os meses que têm esses tipos (sem meses zerados).
+  const competenciasPainel = () => OPC().painelTipos
+    ? Array.from(new Set((P.porTipo || []).filter(l => OPC().painelTipos.includes(l.tipo)).map(l => l.competencia))).sort().reverse()
+    : competencias();
   const conveniosDoPainel = () => Array.from(new Set(P.painel.map(l => l.convenio))).sort();
 
   function somarTipo(linhas){
@@ -266,7 +270,7 @@
   }
 
   function filtros({ todas = true, resumo = true } = {}){
-    const comps = competencias();
+    const comps = P.aba === 'faturas' ? competencias() : competenciasPainel();
     return `
       <div class="filtros-portal">
         <label class="campo"><span>Competência</span>
@@ -292,7 +296,7 @@
     const fm = $('#f-med');
     if (fm) fm.onchange = ev => trocarMedico(ev.target.value);
     const b = $('#btn-resumo');
-    if (b) b.onclick = () => { if (!P.comp) P.comp = competencias()[0]; CF().irParaAba('resumo'); };
+    if (b) b.onclick = () => { if (!P.comp) P.comp = competenciasPainel()[0]; CF().irParaAba('resumo'); };
   }
 
   function cabecalho(titulo, sub, extra){
@@ -330,6 +334,7 @@
     // consulta e SADT ficam só na aba Faturas. Números de por_tipo (/api/prestador?acao=painel), mesmo formato.
     const soTipos = OPC().painelTipos;
     const basePainel = soTipos ? (P.porTipo || []).filter(l => soTipos.includes(l.tipo)) : P.painel;
+    if (soTipos && P.comp && !competenciasPainel().includes(P.comp)) P.comp = competenciasPainel()[0] || '';
     if (!basePainel.length){
       caixa.innerHTML = cabecalho('Painel', '') + `<div class="painel vazio"><strong>Ainda não há faturamento aqui</strong>Os números aparecem assim que a Faturas Med sincronizar as suas planilhas.</div>`;
       return;
@@ -1287,14 +1292,14 @@
   // Aba "Resumo" do prestador.
   async function telaResumo(){
     const caixa = $('#portal');
-    const comps = competencias();
+    const comps = competenciasPainel();
     if (!comps.length){
       caixa.innerHTML = cabecalho('Resumo de faturamento', '') + `<div class="painel vazio"><strong>Ainda não há faturamento aqui</strong>O resumo aparece depois da sincronização das planilhas.</div>`;
       return;
     }
     if (!P.comp || !comps.includes(P.comp)) P.comp = comps[0];
     caixa.innerHTML = `
-      ${cabecalho('Resumo de faturamento', 'O que foi faturado no mês, por convênio e tipo de lote: recebido, glosado, a receber e até quando cada um tem para pagar.', `
+      ${cabecalho('Resumo de faturamento', OPC().painelTipos ? `Só ${h(OPC().painelTipos.map(tipoNome).join(', '))}: o que foi faturado no mês, por convênio: recebido, glosado, a receber e até quando cada um tem para pagar.` : 'O que foi faturado no mês, por convênio e tipo de lote: recebido, glosado, a receber e até quando cada um tem para pagar.', `
       <div class="filtros-portal">
         <label class="campo"><span>Competência</span>
           <select id="f-comp">${comps.map(c => `<option value="${c}" ${c === P.comp ? 'selected' : ''}>${compBR(c)}</option>`).join('')}</select>
@@ -1322,7 +1327,7 @@
   // Equipe: resumo de um prestador numa tela por cima (com competência e médico).
   async function abrirResumo(comp, prestadorId, baixar = true, medico = ''){
     const tela = $('#resumo');
-    const comps = P && P.painel && !prestadorId ? competencias() : [comp];
+    const comps = P && P.painel && !prestadorId ? competenciasPainel() : [comp];
     tela.hidden = false;
     document.body.classList.add('com-resumo');
     tela.innerHTML = `<div class="resumo-barra"><span>Carregando o resumo…</span></div>`;

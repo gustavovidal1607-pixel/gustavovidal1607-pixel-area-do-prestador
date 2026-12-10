@@ -43,12 +43,14 @@ const ABAS_EXCLUSIVAS = { 'PATHOLOGY': ['lotes'] };
 //   faturasAbertas     Faturas: os blocos (convênio/lote) já vêm ABERTOS; clicar fecha
 //   painelTipos        Painel conta SÓ estes tipos de guia (cartões, por convênio, gráfico); os outros só em Faturas
 //   filtroAcatadas     Faturas: filtro "Acatadas" e as situações pelo selo da linha (Glosadas não inclui as acatadas)
+// Gustavo 10/12/2026: pacote "honorários" do MARCELO RAPOSO, que vale também para NILTON e FERNANDO DE SIQUEIRA:
+// cartões por tipo em Faturas, blocos abertos, ACATADO cinza + filtro, Painel e Resumo só de honorários (GIH).
+const PACOTE_HONORARIOS = { cartoesTipo: true, faturasAbertas: true, acatadoComoAcatado: true, filtroAcatadas: true, painelTipos: ['HONORÁRIO'] };
 const PERSONALIZACAO = {
   'INTEGRADA INFANTIL': { abaRecursos: true, lotesFechados: true, atencaoEmAnalise: true, historicoGuia: true, seloLoteRecurso: true, acatadoComoAcatado: true, cartoesRecursoClicaveis: true },   // Gustavo 26/11
-  'MARCELO RAPOSO': { faturasPorConvenio: true,     // Gustavo 03/12 (Unimed Macaé / Intercâmbio separadas no sync)
-    cartoesTipo: true, faturasAbertas: true, acatadoComoAcatado: true, filtroAcatadas: true,   // Gustavo 10/12
-    painelTipos: ['HONORÁRIO'] },   // Gustavo 10/12: Painel só de honorários (GIH); consulta/SADT só em Faturas
-  'NILTON': { faturasPorConvenio: true },           // Gustavo 03/12
+  'MARCELO RAPOSO': { faturasPorConvenio: true, ...PACOTE_HONORARIOS },   // Gustavo 03/12 (Unimed Macaé / Intercâmbio separadas no sync) + 10/12
+  'NILTON': { faturasPorConvenio: true, ...PACOTE_HONORARIOS },           // Gustavo 03/12 + 10/12
+  'FERNANDO DE SIQUEIRA': { ...PACOTE_HONORARIOS },                        // Gustavo 10/12 (Fernando Siqueira Baptista)
   'OXIGENIO': { lotesTabela: true, statusPlanilha: true },   // Gustavo 09/12: lote = uma linha clicável; STATUS da planilha manda
   'FACIAL CARE': { lotesTabela: true, statusPlanilha: true },   // Gustavo 09/12: mesma visualização da OXIGENIO
 };
