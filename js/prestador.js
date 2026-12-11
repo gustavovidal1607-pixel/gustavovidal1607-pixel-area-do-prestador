@@ -1370,7 +1370,7 @@
         q += l.qtd; v += l.valor;
         const nome = l.tipo === 'OUTROS' ? `Outros${l.codigos && l.codigos.length ? ` (${l.codigos.join(', ')})` : ''}` : l.diferente ? `${nomeProc(l.tipo)} – valor diferente (conferir)` : l.variante ? `${nomeProc(l.tipo)} – ${l.variante}` : nomeProc(l.tipo);
         out.push({ tipo: 'linha', primeira: i === 0, n: ls.length, convenio: conv, nome, qtd: l.qtd, valor: l.valor, unitario: l.tipo === 'OUTROS' || l.diferente ? null : l.unitario, diferente: !!l.diferente,
-          sit: i === 0 ? situacaoGrupo(conv, (p.situacao || {})[conv] || (p.situacao || {})[conv.replace(/ (ESTADUAL|NACIONAL)$/, '')] || { n_pagos: 0, n_aguardando: 0 }) : null });
+          sit: i === 0 ? situacaoGrupo(conv, (p.situacao || {})[conv] || (p.situacao || {})[conv.replace(/ (ESTADUAL|NACIONAL)$/, '')] || { n_pagos: 0, n_aguardando: 1 }) : null });
       });
       if (ls.length > 1) out.push({ tipo: 'sub', convenio: conv, qtd: q, valor: v });
       tq += q; tv += v;
@@ -1640,7 +1640,8 @@
     const A4 = 595.28;
     const W = 841.89, M = 40;
     let H = A4;
-    if (r.procedimentos) H = Math.max(A4, 330 + linhasProc(r).linhas.length * 17);
+    // Folha da CLINICAR: página bem alta (nunca quebra), rodapé logo abaixo da nota; no fim corta e reduz para UMA A4.
+    if (r.procedimentos) H = 1200 + linhasProc(r).linhas.length * 17;
     const larg = (s, f, tam) => f.widthOfTextAtSize(t(s), tam);
     let pagina, y;
     const texto = (s, x, yy, { f = fonte, tam = 10, c = TINTA, alinhar = 'esq' } = {}) => {
@@ -1671,7 +1672,7 @@
       }
       pagina.drawRectangle({ x: M, y, width: W - 2 * M, height: 2.5, color: AZUL });
       y -= 26;
-      rodape();
+      if (!r.procedimentos) rodape();
     };
     const espaco = precisa => { if (y - precisa < 70) novaPagina(false); };
 
@@ -1811,11 +1812,20 @@
     }
     if (lin) texto(lin, M, y, { tam: 7.5, c: CINZA });
 
-    // CLINICAR: reduz a página alta para uma A4 deitada (mantém a proporção e centraliza na largura)
-    if (r.procedimentos && H > A4 && doc.getPageCount() === 1){
-      const pg = doc.getPage(0), s = A4 / H;
-      pg.scaleContent(s, s);
-      pg.translateContent((W - W * s) / 2, 0);
+    // CLINICAR (Gustavo 11/12, iPhone): uma folha só em qualquer aparelho. O rodapé vai uma vez, logo abaixo da nota; a
+    // página alta é cortada na altura do conteúdo e, se passar de uma A4, reduzida (proporção mantida, centralizada).
+    if (r.procedimentos && doc.getPageCount() === 1){
+      y -= 26;
+      texto(RODAPE_EMPRESA, W / 2, y, { tam: 7.5, c: CINZA, alinhar: 'centro' });
+      texto(`gerado em ${CF().quandoBR(new Date(r.gerado_em))}`, W / 2, y - 11, { tam: 7, c: CINZA, alinhar: 'centro' });
+      const base = Math.max(0, y - 11 - 24), altura = H - base;
+      const pg = doc.getPage(0);
+      pg.translateContent(0, -base);                       // conteúdo de [base, H] vai para [0, altura]
+      if (altura > A4){
+        const s = A4 / altura;
+        pg.scaleContent(s, s);
+        pg.translateContent((W - W * s) / 2, 0);
+      } else pg.translateContent(0, A4 - altura);        // folha curta: fica no alto da A4
       pg.setSize(W, A4);
     }
     // Capas: os PDFs dos protocolos da competência, um atrás do outro (só quando pedido).

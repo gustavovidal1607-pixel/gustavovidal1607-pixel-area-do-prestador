@@ -297,7 +297,9 @@ module.exports = L.rota(async (req, res) => {
       const ats = await db.query(
         `SELECT competencia, convenio, max(operadora) AS operadora, COALESCE(carteirinha, '') AS carteirinha,
                 upper(trim(COALESCE(paciente, ''))) AS paciente, min(to_char(data, 'YYYY-MM-DD')) AS data,
-                json_agg(json_build_object('codigo', codigo, 'valor', faturado)) AS itens
+                json_agg(json_build_object('codigo', codigo, 'valor', faturado, 'situacao', situacao, 'data_pagamento', to_char(data_pagamento, 'YYYY-MM-DD'),
+                  'previsao', to_char(COALESCE((SELECT d.previsao_pagamento FROM documentos d WHERE d.prestador_id = producao.prestador_id AND d.categoria = 'protocolo'
+                     AND d.excluido_em IS NULL AND d.numero = producao.lote AND d.previsao_pagamento IS NOT NULL ORDER BY d.id DESC LIMIT 1), previsao_pagamento), 'YYYY-MM-DD'))) AS itens
            FROM producao WHERE prestador_id = $1 AND competencia = $2 AND ($3::text IS NULL OR ($3 = '-' AND medico IS NULL) OR medico = $3)
           GROUP BY competencia, convenio, COALESCE(carteirinha, ''), upper(trim(COALESCE(paciente, ''))),
                    COALESCE(to_char(data, 'YYYY-MM-DD'), 'guia-' || COALESCE(guia, 'linha-' || id))`,
@@ -327,7 +329,23 @@ module.exports = L.rota(async (req, res) => {
         if (s.data_pagamento && (!x.data_pagamento || s.data_pagamento > x.data_pagamento)) x.data_pagamento = s.data_pagamento;
         if (s.previsao && (!x.previsao || s.previsao > x.previsao)) x.previsao = s.previsao;
       }
-      procedimentos = { ordem: L.PROCEDIMENTOS_GUIA[regraProc].ordem, linhas: L.resumirAtendimentos(regraProc, ats).linhas, situacao };
+      const rp = L.resumirAtendimentos(regraProc, ats);
+      // situação exata de cada convênio do resumo (Unimed Intercâmbio Estadual/Nacional sai das partes, não do nome da operadora)
+      for (const p of rp.partes){
+        const x = situacao[p.proc_conv] || (situacao[p.proc_conv] = { n_pagos: 0, n_aguardando: 0, tudo_glosado: true, pago_de: null, data_pagamento: null, previsao: null, _parte: true });
+        if (!x._parte) continue;
+        for (const i of p.itens){
+          if (i.situacao === 'aguardando'){ x.n_aguardando++; if (i.previsao && (!x.previsao || i.previsao > x.previsao)) x.previsao = i.previsao; }
+          else {
+            x.n_pagos++;
+            if (i.data_pagamento && (!x.pago_de || i.data_pagamento < x.pago_de)) x.pago_de = i.data_pagamento;
+            if (i.data_pagamento && (!x.data_pagamento || i.data_pagamento > x.data_pagamento)) x.data_pagamento = i.data_pagamento;
+          }
+          if (i.situacao !== 'glosado') x.tudo_glosado = false;
+        }
+      }
+      Object.values(situacao).forEach(x => { delete x._parte; });
+      procedimentos = { ordem: L.PROCEDIMENTOS_GUIA[regraProc].ordem, linhas: rp.linhas, situacao };
     }
     return L.responder(res, 200, { prestador, mes, grupos, por_convenio, por_medico, procedimentos, gerado_em: new Date().toISOString(), ...infoMedico });
   }
