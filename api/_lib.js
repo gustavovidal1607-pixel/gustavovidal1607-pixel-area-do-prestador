@@ -68,10 +68,11 @@ const PERSONALIZACAO = {
 // códigos, para ensinar depois). Cada parte é conferida com o valor certo do seu tipo.
 const PROCEDIMENTOS_GUIA = {
   CLINICAR: {
-    ordem: ['PFR', 'PICO DE FLUXO', 'PLESTIS', 'PSG', 'CPAP', 'OUTROS'],
+    ordem: ['PFR', 'PFR COM VOLUMES', 'PICO DE FLUXO', 'PLESTIS', 'PSG', 'CPAP', 'OUTROS'],
     // Pico de fluxo (Gustavo 11/12: Marco Aurelio 20/10, Unimed Macaé, autorizados só 40105067 + 41401514 = R$ 26,55): parte de
     // PFR só com esses códigos (sem 40105075/40105032/64601226 nem PLESTIS) é outro procedimento, não PFR incompleto.
-    subtipos: [['PICO DE FLUXO', 'PFR', ['40105067', '41401514']]],
+    // PFR da Unimed com 40105032 = "PFR com volumes" (140,53; sem ele 114,40 — Gustavo 11/12).
+    subtipos: [{ tipo: 'PICO DE FLUXO', de: 'PFR', so: ['40105067', '41401514'] }, { tipo: 'PFR COM VOLUMES', de: 'PFR', com: '40105032', conv: 'UNIMED' }],
     regras: [
       ['PLESTIS', ['40105016', '40105024', '40105040', '40105083', '40105091']],
       ['PFR', ['40105032', '40105067', '40105075', '41401514', '64601226']],
@@ -87,8 +88,29 @@ const PROCEDIMENTOS_GUIA = {
     // Pacotes por convênio (tabela VALORES CLINICAR, 11/12): na Unimed a PLETISMOGRAFIA inclui o 40103544
     // (40103544 + 40105067 + 40105075 + 41401514 + 40105032 + 40105091 + 41501195): com PLESTIS no dia, ele fica no PLESTIS.
     pacotes: { 'UNIMED': { PLESTIS: ['40103544'] } },
-    // Preço por plano (Gustavo 11/12): SulAmérica PSG 64601382 tem um valor certo por plano do beneficiário (regras.py da Sula).
-    precos: { 'SULAMÉRICA': { PSG: [['Direto', 726.27], ['Exato', 765.55], ['Clássico/Básico', 806.89], ['Especial/Executivo', 850.41]] } },
+    // Preços certos fixos (Gustavo 11/12/2026). Entrada: { conv, tipo, preco, variante?, desde?, ate?, tabela? } — desde/ate =
+    // competência AAAA-MM (ate exclusivo). Convênio/tipo sem preço fixo usa o valor que mais se repete na competência.
+    //  - SulAmérica: PSG por plano do beneficiário (regras.py da Sula) e PFR; reajuste de +2% a partir de 12/2026.
+    //  - Mediservice PSG: duas composições válidas (40103536+84220007 = 951,49 até fev; 40103528+40103544 = 728,69 depois).
+    //  - Unimed (tabela VALORES CLINICAR): Macaé e Intercâmbio Estadual/Federativa = mesma tabela; Intercâmbio Nacional = outra.
+    //    PFR com 40105032 ("com volumes") = 140,53; sem = 114,40.
+    precos: [
+      ...[['Direto', 726.27, 740.80], ['Exato', 765.55, 780.86], ['Clássico/Básico', 806.89, 823.03], ['Especial/Executivo', 850.41, 867.42]]
+        .flatMap(([v, antes, depois]) => [{ conv: 'SULAMÉRICA', tipo: 'PSG', variante: v, preco: antes, ate: '2026-12' },
+                                          { conv: 'SULAMÉRICA', tipo: 'PSG', variante: v, preco: depois, desde: '2026-12' }]),
+      { conv: 'SULAMÉRICA', tipo: 'PFR', preco: 670.00, ate: '2026-12' },
+      { conv: 'SULAMÉRICA', tipo: 'PFR', preco: 683.40, desde: '2026-12' },
+      { conv: 'MEDISERVICE', tipo: 'PSG', variante: '40103536 + 84220007', preco: 951.49 },
+      { conv: 'MEDISERVICE', tipo: 'PSG', variante: '40103528 + 40103544', preco: 728.69 },
+      ...[['UNIMED MACAÉ', null], ['UNIMED INTERCÂMBIO', 'ESTADUAL']].flatMap(([conv, tabela]) => [
+        { conv, tabela, tipo: 'PSG', preco: 549.89 }, { conv, tabela, tipo: 'CPAP', preco: 475.92 }, { conv, tabela, tipo: 'PLESTIS', preco: 738.38 },
+        { conv, tabela, tipo: 'PFR', preco: 114.40 }, { conv, tabela, tipo: 'PFR COM VOLUMES', preco: 140.53 }, { conv, tabela, tipo: 'PICO DE FLUXO', preco: 26.55 }]),
+      ...[{ tipo: 'PSG', preco: 595.18 }, { tipo: 'CPAP', preco: 455.43 }, { tipo: 'PLESTIS', preco: 717.89 }, { tipo: 'PFR', preco: 114.40 },
+          { tipo: 'PFR COM VOLUMES', preco: 140.53 }, { tipo: 'PICO DE FLUXO', preco: 26.55 }].map(x => ({ conv: 'UNIMED INTERCÂMBIO', tabela: 'NACIONAL', ...x })),
+    ],
+    // Unimed Intercâmbio tem duas tabelas válidas: cada atendimento fica na tabela cujo preço ele bate (empate: Nacional se a
+    // operadora da planilha disser NACIONAL, senão Estadual) e aparece como "UNIMED INTERCÂMBIO ESTADUAL" / "... NACIONAL".
+    tabelas: { 'UNIMED INTERCÂMBIO': ['ESTADUAL', 'NACIONAL'] },
   },
 };
 const soDigitos = c => String(c || '').replace(/\D/g, '');
@@ -108,16 +130,17 @@ function codigosForaDaRegra(regra, codigos){
 // Divide um atendimento (itens = [{ codigo, valor, ref? }]) nas partes de cada bloco: [{ tipo, itens }].
 function partirAtendimento(regra, itens, convenio){
   const r = PROCEDIMENTOS_GUIA[regra];
+  const cv = String(convenio || '').toUpperCase();
   const classe0 = c => { const x = r.regras.find(([, l]) => l.includes(soDigitos(c))); return x ? x[0] : null; };
   const presentes = new Set(itens.map(i => classe0(i.codigo)).filter(Boolean));
-  const pacote = Object.entries(r.pacotes || {}).filter(([cv]) => String(convenio || '').toUpperCase().startsWith(cv)).map(([, p]) => p);
+  const pacote = Object.entries(r.pacotes || {}).filter(([p]) => cv.startsWith(p)).map(([, p]) => p);
   const classe = c => {
     const d = soDigitos(c);
     for (const p of pacote) for (const [tipo, cods] of Object.entries(p)) if (presentes.has(tipo) && cods.includes(d)) return tipo;
     if ((r.juntoDe || {})[d] && presentes.has(r.juntoDe[d])) return r.juntoDe[d];
     return classe0(d);
   };
-  const cvBlocos = Object.entries(r.blocosConvenio || {}).find(([cv]) => String(convenio || '').toUpperCase().startsWith(cv));
+  const cvBlocos = Object.entries(r.blocosConvenio || {}).find(([p]) => cv.startsWith(p));
   const partes = (cvBlocos ? cvBlocos[1] : r.blocos).map(tipos => ({ tipos, itens: [] }));
   const soltos = [];
   for (const it of itens){
@@ -130,72 +153,120 @@ function partirAtendimento(regra, itens, convenio){
   usadas[0].itens.push(...soltos);
   return usadas.map(p => {
     let tipo = tipoProcedimentoGuia(regra, p.itens.map(i => i.codigo));
-    for (const [sub, de, cods] of r.subtipos || []){
-      const daClasse = p.itens.map(i => soDigitos(i.codigo)).filter(c => classe0(c) === de);
-      if (tipo === de && daClasse.length && daClasse.every(c => cods.includes(c))) tipo = sub;
+    const cods = p.itens.map(i => soDigitos(i.codigo));
+    for (const s of r.subtipos || []){
+      if (tipo !== s.de || (s.conv && !cv.startsWith(s.conv))) continue;
+      const daClasse = cods.filter(c => classe0(c) === s.de);
+      if (s.so && daClasse.length && daClasse.every(c => s.so.includes(c))) tipo = s.tipo;
+      else if (s.com && cods.includes(s.com)) tipo = s.tipo;
     }
     return { tipo, itens: p.itens };
   });
 }
 // Classifica ATENDIMENTOS: ats = [{ id?, competencia, convenio, operadora, paciente, data, itens: [{ codigo, valor, ref? }] }].
-// Cada atendimento vira 1+ partes (partirAtendimento). Em cada parte: proc_conv (Unimed por operadora: Macaé/Inter/Nacional
-// têm preços diferentes), proc_tipo, proc_var (preço por plano, ex. SulAmérica PSG "Direto"), proc_unit (valor certo:
-// preço do plano ou o total que mais se repete na competência para o tipo no convênio; centavo de arredondamento junta) e
-// proc_dif (total diferente do valor certo -> "valor diferente", fora do unitário). Devolve { linhas: resumo por
-// competência + convênio + tipo (+ variante, + "valor diferente" com a lista), partes }.
+// Cada atendimento vira 1+ partes (partirAtendimento) e cada parte vira 1+ UNIDADES: o valor certo do tipo (preço fixo ou o
+// que mais se repete), N vezes o valor certo (qtd 2 / código repetido) ou a soma com o valor certo de outro tipo do mesmo
+// convênio (ex.: Unimed PLESTIS 738,38 + um 40103544 extra 475,92). O que não fecha = "valor diferente" (unitário = o certo).
+// Em cada parte: proc_conv, proc_tipo, proc_chaves (chaves "tipo|variante|dif" das unidades), proc_dif, unidades.
+// Devolve { linhas: resumo por competência + convênio + tipo (+ variante, + "valor diferente" com a lista), partes }.
 function resumirAtendimentos(regra, ats){
   const cfg = PROCEDIMENTOS_GUIA[regra];
-  const convDe = a => (/^UNIMED/.test(a.convenio) && a.operadora ? String(a.operadora).toUpperCase() : a.convenio);
   const r2 = v => Math.round(v * 100) / 100;
-  const partes = [];
+  const perto = (a, b) => Math.abs(a - b) <= 0.05;
+  const convBase = a => {
+    if (!/^UNIMED/.test(a.convenio) || !a.operadora) return a.convenio;
+    const op = String(a.operadora).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
+    return op.includes('MACAE') ? 'UNIMED MACAÉ' : 'UNIMED INTERCÂMBIO';
+  };
+  const precosDe = (conv, comp, tabela) => (cfg.precos || []).filter(e => e.conv === conv && (!e.desde || comp >= e.desde) && (!e.ate || comp < e.ate)
+    && (!tabela || !e.tabela || e.tabela === tabela));
+  // monta as unidades de uma parte com uma lista de preços { tipo: [{ preco, variante }] } (null = não fecha)
+  const fechar = (p, tabelaPrecos) => {
+    const meus = tabelaPrecos[p.proc_tipo] || [];
+    for (const e of meus) if (perto(p.valor, e.preco)) return [{ tipo: p.proc_tipo, variante: e.variante || null, unit: e.preco, qtd: 1, valor: p.valor }];
+    for (const e of meus) for (let n = 2; n <= 4; n++) if (e.preco > 0 && perto(p.valor, n * e.preco)) return [{ tipo: p.proc_tipo, variante: e.variante || null, unit: e.preco, qtd: n, valor: p.valor }];
+    for (const e of meus) for (const [t2, l2] of Object.entries(tabelaPrecos)) for (const e2 of l2){
+      if ((t2 === p.proc_tipo && e2 === e) || !(e2.preco > 0)) continue;
+      if (perto(p.valor, e.preco + e2.preco)) return [{ tipo: p.proc_tipo, variante: e.variante || null, unit: e.preco, qtd: 1, valor: e.preco },
+        { tipo: t2, variante: e2.variante || null, unit: e2.preco, qtd: 1, valor: r2(p.valor - e.preco) }];
+    }
+    return null;
+  };
+  const porTipo = lista => { const o = {}; lista.forEach(e => (o[e.tipo] = o[e.tipo] || []).push(e)); return o; };
+  // 1) partes
+  const porAt = [];
   for (const a of ats){
     const itens = (a.itens || []).map(i => ({ ...i, codigo: soDigitos(i.codigo), valor: Number(i.valor) || 0 }));
-    partirAtendimento(regra, itens, a.convenio).forEach((p, n) => partes.push({ id: `${a.id || ''}#${n}`, competencia: a.competencia, proc_conv: convDe(a),
+    const conv = convBase(a);
+    const ps = partirAtendimento(regra, itens, a.convenio).map((p, n) => ({ id: `${a.id || ''}#${n}`, competencia: a.competencia, proc_conv: conv,
       proc_tipo: p.tipo, paciente: a.paciente, data: a.data, itens: p.itens, codigos: [...new Set(p.itens.map(i => i.codigo).filter(Boolean))].sort(),
       valor: r2(p.itens.reduce((s, i) => s + i.valor, 0)) }));
+    // convênio com duas tabelas (Unimed Intercâmbio): fica a tabela que fecha mais partes
+    const tabelas = (cfg.tabelas || {})[conv];
+    if (tabelas){
+      const nacional = /NACIONAL/i.test(String(a.operadora || ''));
+      const placar = tabelas.map(t => ({ t, n: ps.filter(p => fechar(p, porTipo(precosDe(conv, a.competencia, t)))).length }));
+      placar.sort((x, y) => y.n - x.n || ((y.t === 'NACIONAL') === nacional) - ((x.t === 'NACIONAL') === nacional));
+      ps.forEach(p => { p.tabela = placar[0].t; p.proc_conv = `${conv} ${placar[0].t}`; p.conv_precos = conv; });
+    }
+    porAt.push(...ps);
   }
+  // 2) unidades: preço fixo primeiro; os outros pelo valor que mais se repete na competência (convênio + tipo)
+  const semFixo = new Map();
+  for (const p of porAt){
+    if (p.proc_tipo === 'OUTROS'){ p.unidades = [{ tipo: 'OUTROS', variante: null, unit: null, qtd: 1, valor: p.valor, outros: true }]; continue; }
+    const lista = precosDe(p.conv_precos || p.proc_conv, p.competencia, p.tabela);
+    if (lista.some(e => e.tipo === p.proc_tipo)){
+      const tab = porTipo(lista);
+      const u = fechar(p, tab);
+      const certos = tab[p.proc_tipo];
+      p.unidades = u || [{ tipo: p.proc_tipo, variante: null, unit: certos.length === 1 ? certos[0].preco : null, qtd: 1, valor: p.valor, dif: true }];
+      continue;
+    }
+    const k = `${p.competencia}|${p.proc_conv}`;
+    if (!semFixo.has(k)) semFixo.set(k, []);
+    semFixo.get(k).push(p);
+  }
+  for (const ps of semFixo.values()){
+    const modas = {};
+    const tipos = [...new Set(ps.map(p => p.proc_tipo))];
+    for (const t of tipos){
+      const g = ps.filter(p => p.proc_tipo === t);
+      const cont = new Map();
+      g.forEach(p => { const c = Math.round(p.valor * 10) / 10; cont.set(c, (cont.get(c) || 0) + 1); });
+      const moda = [...cont.entries()].sort((x, y) => y[1] - x[1] || x[0] - y[0])[0][0];
+      const exatos = new Map();
+      g.filter(p => Math.round(p.valor * 10) / 10 === moda).forEach(p => exatos.set(p.valor, (exatos.get(p.valor) || 0) + 1));
+      modas[t] = [{ tipo: t, preco: [...exatos.entries()].sort((x, y) => y[1] - x[1] || x[0] - y[0])[0][0] }];
+    }
+    for (const p of ps) p.unidades = fechar(p, modas) || [{ tipo: p.proc_tipo, variante: null, unit: modas[p.proc_tipo][0].preco, qtd: 1, valor: p.valor, dif: true }];
+  }
+  // 3) resumo
+  const chave = u => `${u.tipo}|${u.variante || ''}|${u.dif ? 'dif' : ''}`;
   const grupos = new Map();
-  for (const p of partes){
-    const k = `${p.competencia}|${p.proc_conv}|${p.proc_tipo}`;
-    if (!grupos.has(k)) grupos.set(k, { competencia: p.competencia, convenio: p.proc_conv, tipo: p.proc_tipo, ps: [] });
-    grupos.get(k).ps.push(p);
+  for (const p of porAt){
+    p.proc_chaves = p.unidades.map(chave);
+    p.proc_dif = p.unidades.some(u => u.dif);
+    p.proc_unit = p.unidades[0].unit; p.proc_var = p.unidades[0].variante;
+    for (const u of p.unidades){
+      const k = `${p.competencia}|${p.proc_conv}|${chave(u)}`;
+      if (!grupos.has(k)) grupos.set(k, { competencia: p.competencia, convenio: p.proc_conv, tipo: u.tipo, variante: u.variante || null, diferente: !!u.dif,
+        outros: !!u.outros, units: new Set(), qtd: 0, valor: 0, ps: [] });
+      const g = grupos.get(k);
+      g.qtd += u.qtd; g.valor = r2(g.valor + u.valor); if (u.unit !== null && u.unit !== undefined) g.units.add(u.unit); g.ps.push(p);
+    }
   }
-  const soma = ls => r2(ls.reduce((s, p) => s + p.valor, 0));
   const item = p => ({ paciente: p.paciente, data: p.data, codigos: p.codigos, valor: p.valor });
   const ordenar = ls => ls.map(item).sort((x, y) => String(x.data).localeCompare(String(y.data)) || String(x.paciente).localeCompare(String(y.paciente)));
-  const linhas = [];
-  for (const g of grupos.values()){
-    const base = { competencia: g.competencia, convenio: g.convenio, tipo: g.tipo };
-    if (g.tipo === 'OUTROS'){
-      g.ps.forEach(p => { p.proc_dif = false; p.proc_unit = null; });
-      linhas.push({ ...base, qtd: g.ps.length, valor: soma(g.ps), codigos: [...new Set(g.ps.flatMap(p => codigosForaDaRegra(regra, p.codigos)))].sort(), itens: ordenar(g.ps) });
-      continue;
-    }
-    const precos = ((cfg.precos || {})[g.convenio] || {})[g.tipo];
-    if (precos){
-      // preço por plano: cada preço é uma linha certa; o que não for nenhum = valor diferente
-      for (const [nome, preco] of precos){
-        const ps = g.ps.filter(p => !p.proc_var && Math.abs(p.valor - preco) <= 0.05);
-        ps.forEach(p => { p.proc_var = nome; p.proc_unit = preco; p.proc_dif = false; });
-        if (ps.length) linhas.push({ ...base, variante: nome, qtd: ps.length, valor: soma(ps), unitario: preco });
-      }
-      const dif = g.ps.filter(p => !p.proc_var);
-      dif.forEach(p => { p.proc_unit = null; p.proc_dif = true; });
-      if (dif.length) linhas.push({ ...base, diferente: true, qtd: dif.length, valor: soma(dif), unitario: null, itens: ordenar(dif) });
-      continue;
-    }
-    const cont = new Map();
-    g.ps.forEach(p => { const c = Math.round(p.valor * 10) / 10; cont.set(c, (cont.get(c) || 0) + 1); });
-    const moda = [...cont.entries()].sort((x, y) => y[1] - x[1] || x[0] - y[0])[0][0];
-    const exatos = new Map();
-    g.ps.filter(p => Math.round(p.valor * 10) / 10 === moda).forEach(p => exatos.set(p.valor, (exatos.get(p.valor) || 0) + 1));
-    const unitario = [...exatos.entries()].sort((x, y) => y[1] - x[1] || x[0] - y[0])[0][0];
-    g.ps.forEach(p => { p.proc_unit = unitario; p.proc_dif = Math.abs(p.valor - unitario) > 0.05; });
-    const certos = g.ps.filter(p => !p.proc_dif), dif = g.ps.filter(p => p.proc_dif);
-    linhas.push({ ...base, qtd: certos.length, valor: soma(certos), unitario });
-    if (dif.length) linhas.push({ ...base, diferente: true, qtd: dif.length, valor: soma(dif), unitario, itens: ordenar(dif) });
-  }
-  return { linhas, partes };
+  const linhas = [...grupos.values()].map(g => {
+    const l = { competencia: g.competencia, convenio: g.convenio, tipo: g.tipo, qtd: g.qtd, valor: g.valor };
+    if (g.variante) l.variante = g.variante;
+    l.unitario = g.units.size === 1 ? [...g.units][0] : null;
+    if (g.diferente){ l.diferente = true; l.itens = ordenar(g.ps); }
+    if (g.outros){ l.unitario = null; l.codigos = [...new Set(g.ps.flatMap(p => codigosForaDaRegra(regra, p.codigos)))].sort(); l.itens = ordenar(g.ps); }
+    return l;
+  });
+  return { linhas, partes: porAt };
 }
 const opcoesPrestador = nome => ({ ...(PERSONALIZACAO[String(nome || '').trim().toUpperCase()] || {}) });
 const abasExtras = nome => (ABAS_EXCLUSIVAS[String(nome || '').trim().toUpperCase()] || [])

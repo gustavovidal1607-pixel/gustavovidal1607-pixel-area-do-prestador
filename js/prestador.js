@@ -195,7 +195,7 @@
   // Faturas por convênio (opção faturasPorConvenio): ordem dos convênios no mês e dos tipos dentro do convênio.
   const ORDEM_CONVENIO = ['MACAÉ', 'INTERC', 'NACIONAL'];
   const ORDEM_TIPO = ['CONSULTA', 'SADT', 'HONORÁRIO'];
-  const CONVENIO_NOME = { 'UNIMED MACAÉ': 'Unimed Macaé', 'UNIMED INTERCÂMBIO': 'Unimed Intercâmbio', 'UNIMED NACIONAL': 'Unimed Nacional', 'UNIMED INTER': 'Unimed Intercâmbio', 'UNIMED': 'Unimed','BRADESCO SAÚDE': 'Bradesco Saúde', 'BRADESCO OPERADORA': 'Bradesco Operadora', 'MEDISERVICE': 'Mediservice', 'SULAMÉRICA': 'SulAmérica', 'PETROBRÁS': 'Petrobras' };
+  const CONVENIO_NOME = { 'UNIMED MACAÉ': 'Unimed Macaé', 'UNIMED INTERCÂMBIO': 'Unimed Intercâmbio', 'UNIMED NACIONAL': 'Unimed Nacional', 'UNIMED INTER': 'Unimed Intercâmbio', 'UNIMED INTERCÂMBIO ESTADUAL': 'Unimed Intercâmbio Estadual', 'UNIMED INTERCÂMBIO NACIONAL': 'Unimed Intercâmbio Nacional', 'UNIMED': 'Unimed','BRADESCO SAÚDE': 'Bradesco Saúde', 'BRADESCO OPERADORA': 'Bradesco Operadora', 'MEDISERVICE': 'Mediservice', 'SULAMÉRICA': 'SulAmérica', 'PETROBRÁS': 'Petrobras' };
 
   // Estado da Área do Prestador (zera a cada login).
   let P = null;
@@ -444,7 +444,7 @@
       let q = 0, v = 0;
       const trs = ls.map((x, i) => { q += x.qtd; v += x.valor;
         const nome = x.tipo === 'OUTROS' ? `Outros${x.codigos && x.codigos.length ? ` <small class="quando">(${h(x.codigos.join(', '))})</small>` : ''}`
-          : x.diferente ? `${h(nomeProc(x.tipo))} – valor diferente <span class="sit analise">Conferir</span>` : h(x.variante ? `${x.tipo} – ${x.variante}` : nomeProc(x.tipo));
+          : x.diferente ? `${h(nomeProc(x.tipo))} – valor diferente <span class="sit analise">Conferir</span>` : h(x.variante ? `${nomeProc(x.tipo)} – ${x.variante}` : nomeProc(x.tipo));
         const unit = x.tipo === 'OUTROS' || x.diferente ? '—' : dinheiro(x.unitario);
         return `
         <tr class="${i === 0 ? 'proc-ini' : ''}${x.diferente ? ' proc-dif' : ''}">
@@ -645,7 +645,9 @@
     try {
       let feitas = 0;
       await Promise.all(faltam.map(async c => {
-        P.faturas[c] = (await CF().api(`/api/prestador?acao=faturas&mes=${c}${qMedico()}`)).linhas;
+        const resp = await CF().api(`/api/prestador?acao=faturas&mes=${c}${qMedico()}`);
+        P.faturas[c] = resp.linhas;
+        (P.procRes = P.procRes || {})[c] = resp.por_procedimento ? resp.por_procedimento.linhas : null;   // CLINICAR: resumo do servidor
         feitas++;
         const alvo = $('#fat-lista');
         if (alvo && faltam.length > 1 && feitas < faltam.length) alvo.innerHTML = `<div class="carregando">Carregando ${feitas} de ${faltam.length} competências…</div>`;
@@ -668,14 +670,14 @@
     let todas = OPC().cartoesTipo && P.tipo ? doConv.filter(l => l.tipo === P.tipo) : doConv;
     // CLINICAR (painelProcedimentos, Gustavo 11/12): cartões de convênio (menores) e de procedimento (maiores).
     const procCx = $('#fat-proc');
-    if (procCx) todas = cartoesProcedimento(procCx, doConv);
+    if (procCx) todas = cartoesProcedimento(procCx, doConv, (P.comp ? [P.comp] : competencias()).flatMap(c => (P.procRes || {})[c] || []));
     const b = P.busca.trim().toUpperCase();
     const chaveFiltro = l => (OPC().statusPlanilha && statusDaLinha(l)) || (OPC().filtroAcatadas && sitLinha(l));   // statusPlanilha: filtra pelo STATUS
     const lista = todas.filter(l => (!P.filtroSit || (chaveFiltro(l) ? chaveFiltro(l) === P.filtroSit : (l.situacao === P.filtroSit || sitLinha(l) === P.filtroSit)))
       && (!b || String(l.paciente || '').toUpperCase().includes(b) || String(l.guia || '').includes(b)));
     const t = somar(todas.map(l => ({ faturado: l.faturado, recebido: l.recebido, glosado: Math.max(0, l.glosado || 0), a_receber: l.situacao === 'aguardando' ? l.faturado : 0 })));
     const guias = new Set(todas.map(l => `${l.convenio}|${l.guia}`)).size;
-    $('#fat-resumo').innerHTML = `<strong>${h(compNome(P.comp))}</strong>${OPC().cartoesTipo && P.tipo ? ` · ${h(tipoNome(P.tipo))}` : ''}${P.procConv ? ` · ${h(CONVENIO_NOME[P.procConv] || P.procConv)}` : ''}${P.procTipo ? ` · ${h(P.procTipo.replace('|dif', ' – valor diferente').replace('|', ' – ').replace('OUTROS', 'Outros'))}` : ''} · ${guias} guia${guias === 1 ? '' : 's'} · faturado ${dinheiro(t.faturado)} · recebido ${dinheiro(t.recebido)}`;
+    $('#fat-resumo').innerHTML = `<strong>${h(compNome(P.comp))}</strong>${OPC().cartoesTipo && P.tipo ? ` · ${h(tipoNome(P.tipo))}` : ''}${P.procConv ? ` · ${h(CONVENIO_NOME[P.procConv] || P.procConv)}` : ''}${P.procTipo ? ` · ${h((([t, v, d]) => t === 'OUTROS' ? 'Outros' : `${nomeProc(t)}${v ? ' – ' + v : ''}${d ? ' – valor diferente' : ''}`)(P.procTipo.split('|')))}` : ''} · ${guias} guia${guias === 1 ? '' : 's'} · faturado ${dinheiro(t.faturado)} · recebido ${dinheiro(t.recebido)}`;
     const alvo = $('#fat-lista');
     if (!lista.length){
       alvo.innerHTML = `<div class="vazio"><strong>${todas.length ? 'Nada com esse filtro' : 'Nada nesta competência'}</strong>${todas.length ? 'Mude a situação ou limpe a busca.' : 'Escolha outra competência ou convênio.'}</div>`;
@@ -755,44 +757,43 @@
   // atendimentos, valor e valor unitário — mesma regra por atendimento (convênio + paciente + data) do Painel (o servidor
   // marca cada linha: proc_at, proc_conv, proc_tipo, proc_unit, proc_dif). Clicar no convênio filtra os procedimentos e a
   // lista; clicar no procedimento filtra a lista; clicar de novo ou em Todos limpa. Devolve as linhas filtradas.
-  const ORDEM_PROC = ['PFR', 'PICO DE FLUXO', 'PLESTIS', 'PSG', 'CPAP', 'OUTROS'];
-  // nome do tipo na tela (Pico de fluxo leva os códigos — Gustavo 11/12)
-  const NOME_PROC = { 'PICO DE FLUXO': 'Pico de fluxo (40105067 + 41401514)' };
+  const ORDEM_PROC = ['PFR', 'PFR COM VOLUMES', 'PICO DE FLUXO', 'PLESTIS', 'PSG', 'CPAP', 'OUTROS'];
+  // nome do tipo na tela (Gustavo 11/12)
+  const NOME_PROC = { 'PICO DE FLUXO': 'Pico de fluxo (40105067 + 41401514)', 'PFR COM VOLUMES': 'PFR com volumes (40105032)' };
   const nomeProc = t => NOME_PROC[t] || t;
-  function cartoesProcedimento(caixa, linhas){
-    const comProc = linhas.filter(l => l.proc_tipo);
-    const convs = [...new Set(comProc.map(l => l.proc_conv))].sort();
+  // resumo = linhas do servidor (mesmas do Painel: { convenio, tipo, variante, diferente, qtd, valor, unitario }); as linhas da
+  // lista trazem proc_conv e proc_chaves ("tipo|variante|dif"). Números dos cartões = resumo, para bater com o Painel.
+  function cartoesProcedimento(caixa, linhas, resumo){
+    const P_conv = P.convenio;   // filtro de convênio da planilha (ex.: UNIMED = Macaé + Intercâmbio)
+    const base = resumo.filter(l => !P_conv || l.convenio === P_conv || l.convenio.startsWith(P_conv + ' '));
+    const convs = [...new Set(base.map(l => l.convenio))].sort();
     if (P.procConv && !convs.includes(P.procConv)){ P.procConv = ''; P.procTipo = ''; }
-    const doConv = P.procConv ? comProc.filter(l => l.proc_conv === P.procConv) : comProc;
-    const chave = l => `${l.proc_tipo}${l.proc_dif ? '|dif' : l.proc_var ? `|${l.proc_var}` : ''}`;
-    const resumo = ls => {
-      const ats = new Set(ls.map(l => l.proc_at)), units = [...new Set(ls.map(l => l.proc_unit).filter(u => u !== null && u !== undefined))];
-      return { ats: ats.size, valor: ls.reduce((s, l) => s + (Number(l.faturado) || 0), 0), unit: units.length === 1 ? units[0] : null, units: units.length };
-    };
+    const doConv = P.procConv ? base.filter(l => l.convenio === P.procConv) : base;
+    const chave = l => `${l.tipo}|${l.variante || ''}|${l.diferente ? 'dif' : ''}`;
     const grupos = {};
     doConv.forEach(l => { (grupos[chave(l)] = grupos[chave(l)] || []).push(l); });
+    const oi = t => { const i = ORDEM_PROC.indexOf(t); return i < 0 ? ORDEM_PROC.length : i; };
     const chaves = Object.keys(grupos).sort((a, b) => {
-      const [ta, da] = a.split('|'), [tb, db] = b.split('|');
-      const oi = t => { const i = ORDEM_PROC.indexOf(t); return i < 0 ? ORDEM_PROC.length : i; };
-      const od = d => (!d ? 0 : d === 'dif' ? 2 : 1);
-      return oi(ta) - oi(tb) || od(da) - od(db) || (grupos[a][0].proc_unit || 0) - (grupos[b][0].proc_unit || 0);
+      const ga = grupos[a][0], gb = grupos[b][0];
+      return oi(ga.tipo) - oi(gb.tipo) || (ga.diferente ? 1 : 0) - (gb.diferente ? 1 : 0) || (ga.unitario || 0) - (gb.unitario || 0);
     });
     if (P.procTipo && !chaves.includes(P.procTipo)) P.procTipo = '';
+    const soma = ls => ({ qtd: ls.reduce((s, l) => s + l.qtd, 0), valor: ls.reduce((s, l) => s + l.valor, 0),
+      units: [...new Set(ls.map(l => l.unitario).filter(u => u !== null && u !== undefined))] });
     const clic = (attr, k, ativo, dica) => `<div role="button" tabindex="0" ${attr}="${h(k)}" title="${h(dica)}" aria-pressed="${ativo}" class="cartao clicavel ${ativo ? 'ativo ' : ''}`;
-    const cConv = (k, nome, ls) => { const r = resumo(ls), ativo = k ? P.procConv === k : !P.procConv;
-      return cartao(nome, dinheiro(r.valor), `${r.ats} atendimento${r.ats === 1 ? '' : 's'}`, k ? 'tipo-guia' : 'faturado')
+    const cConv = (k, nome, ls) => { const r = soma(ls), ativo = k ? P.procConv === k : !P.procConv;
+      return cartao(nome, dinheiro(r.valor), `${r.qtd} atendimento${r.qtd === 1 ? '' : 's'}`, k ? 'tipo-guia' : 'faturado')
         .replace('<div class="cartao ', clic('data-proc-conv', k, ativo, k ? (ativo ? 'Clique de novo para ver todos' : `Ver só ${nome}`) : 'Ver todos os convênios')); };
-    const cProc = k => { const ls = grupos[k], r = resumo(ls), [t, dif] = k.split('|'), ativo = P.procTipo === k;
-      const ehDif = dif === 'dif', variante = dif && !ehDif ? dif : '';
-      const nome = t === 'OUTROS' ? 'Outros' : ehDif ? `${nomeProc(t)} – valor diferente` : variante ? `${t} – ${variante}` : nomeProc(t);
-      const unit = t === 'OUTROS' ? 'sem valor certo' : ehDif ? `certo: ${r.unit !== null ? dinheiro(r.unit) : 'varia por convênio/plano'} · conferir`
-        : r.unit !== null ? `unitário ${dinheiro(r.unit)}` : `unitário varia por convênio (${r.units})`;
-      return cartao(nome, dinheiro(r.valor), `${r.ats} atendimento${r.ats === 1 ? '' : 's'} · ${unit}`, ehDif ? 'proc-dif' : t === 'OUTROS' ? 'glosado' : 'recebido')
+    const cProc = k => { const ls = grupos[k], r = soma(ls), x = ls[0], ativo = P.procTipo === k;
+      const nome = x.tipo === 'OUTROS' ? 'Outros' : x.diferente ? `${nomeProc(x.tipo)} – valor diferente` : x.variante ? `${nomeProc(x.tipo)} – ${x.variante}` : nomeProc(x.tipo);
+      const unit = x.tipo === 'OUTROS' ? 'sem valor certo' : x.diferente ? `certo: ${r.units.length === 1 ? dinheiro(r.units[0]) : 'varia por convênio'} · conferir`
+        : r.units.length === 1 ? `unitário ${dinheiro(r.units[0])}` : `unitário varia por convênio (${r.units.length})`;
+      return cartao(nome, dinheiro(r.valor), `${r.qtd} atendimento${r.qtd === 1 ? '' : 's'} · ${unit}`, x.diferente ? 'proc-dif' : x.tipo === 'OUTROS' ? 'glosado' : 'recebido')
         .replace('<div class="cartao ', clic('data-proc-tipo', k, ativo, ativo ? 'Clique de novo para ver todos' : `Ver só ${nome}`)); };
     caixa.innerHTML = `
       <div class="cartoes lotes-cartoes proc-convs">
-        ${cConv('', 'Todos os convênios', comProc)}
-        ${convs.map(c => cConv(c, CONVENIO_NOME[c] || c, comProc.filter(l => l.proc_conv === c))).join('')}
+        ${cConv('', 'Todos os convênios', base)}
+        ${convs.map(c => cConv(c, CONVENIO_NOME[c] || c, base.filter(l => l.convenio === c))).join('')}
       </div>
       <div class="cartoes lotes-cartoes proc-tipos">${chaves.map(cProc).join('')}</div>`;
     const ligar = (sel, ir) => $$(sel, caixa).forEach(c => {
@@ -800,8 +801,9 @@
     });
     ligar('[data-proc-conv]', c => { const k = c.dataset.procConv; P.procConv = k && P.procConv !== k ? k : ''; P.procTipo = ''; listaFaturas(); });
     ligar('[data-proc-tipo]', c => { const k = c.dataset.procTipo; P.procTipo = P.procTipo !== k ? k : ''; listaFaturas(); });
-    const atsFiltrados = new Set(doConv.filter(l => !P.procTipo || chave(l) === P.procTipo).map(l => l.proc_at));
-    return P.procConv || P.procTipo ? linhas.filter(l => atsFiltrados.has(l.proc_at)) : linhas;
+    if (!P.procConv && !P.procTipo) return linhas;
+    const ats = new Set(linhas.filter(l => (!P.procConv || l.proc_conv === P.procConv) && (!P.procTipo || (l.proc_chaves || []).includes(P.procTipo))).map(l => l.proc_at));
+    return linhas.filter(l => ats.has(l.proc_at));
   }
 
   // linha de Faturas no formato dos cartões por tipo (glosa negativa da Unimed não conta; acatado = STATUS ACATADO)
@@ -1366,9 +1368,9 @@
       let q = 0, v = 0;
       ls.forEach((l, i) => {
         q += l.qtd; v += l.valor;
-        const nome = l.tipo === 'OUTROS' ? `Outros${l.codigos && l.codigos.length ? ` (${l.codigos.join(', ')})` : ''}` : l.diferente ? `${nomeProc(l.tipo)} – valor diferente (conferir)` : l.variante ? `${l.tipo} – ${l.variante}` : nomeProc(l.tipo);
+        const nome = l.tipo === 'OUTROS' ? `Outros${l.codigos && l.codigos.length ? ` (${l.codigos.join(', ')})` : ''}` : l.diferente ? `${nomeProc(l.tipo)} – valor diferente (conferir)` : l.variante ? `${nomeProc(l.tipo)} – ${l.variante}` : nomeProc(l.tipo);
         out.push({ tipo: 'linha', primeira: i === 0, n: ls.length, convenio: conv, nome, qtd: l.qtd, valor: l.valor, unitario: l.tipo === 'OUTROS' || l.diferente ? null : l.unitario, diferente: !!l.diferente,
-          sit: i === 0 ? situacaoGrupo(conv, (p.situacao || {})[conv] || { n_pagos: 0, n_aguardando: 0 }) : null });
+          sit: i === 0 ? situacaoGrupo(conv, (p.situacao || {})[conv] || (p.situacao || {})[conv.replace(/ (ESTADUAL|NACIONAL)$/, '')] || { n_pagos: 0, n_aguardando: 0 }) : null });
       });
       if (ls.length > 1) out.push({ tipo: 'sub', convenio: conv, qtd: q, valor: v });
       tq += q; tv += v;
@@ -1634,7 +1636,11 @@
     const AZUL = cor('#0B60B5'), TINTA = cor('#0D2440'), CINZA = cor('#5E6772'), CLARO = cor('#E7F0FA'), LINHA = cor('#D5DFEA'), FINA = cor('#EBF0F5'), VERDE = cor('#1B7F4B');
     const t = s => String(s ?? '').replace(/[^\x20-\x7E\xA0-\xFF–—•…‘’“”]/g, '?');
     // Paisagem (A4 deitada): cabem as 9 colunas inteiras.
-    const W = 841.89, H = 595.28, M = 40;
+    // CLINICAR (procedimentos): a folha é desenhada inteira numa página alta e depois reduzida para caber em UMA A4 (Gustavo 11/12).
+    const A4 = 595.28;
+    const W = 841.89, M = 40;
+    let H = A4;
+    if (r.procedimentos) H = Math.max(A4, 330 + linhasProc(r).linhas.length * 17);
     const larg = (s, f, tam) => f.widthOfTextAtSize(t(s), tam);
     let pagina, y;
     const texto = (s, x, yy, { f = fonte, tam = 10, c = TINTA, alinhar = 'esq' } = {}) => {
@@ -1674,7 +1680,7 @@
     if (r.procedimentos){
       // CLINICAR (Gustavo 11/12): Convênio | Procedimento | Atendimentos | Valor | Valor unitário | Previsão de pagamento
       const lp = linhasProc(r);
-      const pC = M + 8, pP = 190, pQ = 420, pV = 520, pU = 610, pS = 630, pF = W - M - 6;
+      const pC = M + 8, pP = 205, pQ = 420, pV = 497, pU = 572, pS = 588, pF = W - M - 6;
       const cab = () => {
         pagina.drawRectangle({ x: M, y: y - 9, width: W - 2 * M, height: 26, color: CLARO });
         texto('CONVÊNIO', pC, y, { f: negrito, tam: 7.5, c: CINZA });
@@ -1690,22 +1696,22 @@
         cab();
         let convAtual = null;
         for (const l of lp.linhas){
-          if (y - 18 < 70){ novaPagina(false); cab(); convAtual = null; }
+          if (y - 16 < 70){ novaPagina(false); cab(); convAtual = null; }
           if (l.tipo === 'sub'){
             pagina.drawRectangle({ x: M, y: y - 6, width: W - 2 * M, height: 18, color: FINA });
-            texto(caberP(`Total ${CONVENIO_NOME[l.convenio] || l.convenio}`, negrito, 9, pQ - pP - 70), pP, y, { f: negrito, tam: 9 });
+            texto(caberP(`Total ${CONVENIO_NOME[l.convenio] || l.convenio}`, negrito, 9, pQ - pP - 40), pP, y, { f: negrito, tam: 9 });
             texto(String(l.qtd), pQ, y, { f: negrito, tam: 9, alinhar: 'dir' });
             texto(dinheiro(l.valor), pV, y, { f: negrito, tam: 9, alinhar: 'dir' });
           } else {
             if (l.primeira || l.convenio !== convAtual) texto(caberP(CONVENIO_NOME[l.convenio] || l.convenio, negrito, 9, pP - pC - 6), pC, y, { f: negrito, tam: 9 });
-            texto(caberP(l.nome, fonte, 9, pQ - pP - 70), pP, y, { tam: 9, c: l.diferente ? cor('#9A4D0C') : TINTA });
+            texto(caberP(l.nome, fonte, 9, pQ - pP - 40), pP, y, { tam: 9, c: l.diferente ? cor('#9A4D0C') : TINTA });
             texto(String(l.qtd), pQ, y, { tam: 9, alinhar: 'dir' });
             texto(dinheiro(l.valor), pV, y, { tam: 9, alinhar: 'dir' });
             texto(l.unitario !== null ? dinheiro(l.unitario) : '—', pU, y, { tam: 9, alinhar: 'dir' });
             if (l.sit) texto(caberP(l.sit.partes.join(' · '), fonte, 8.5, pF - pS), pS, y, { tam: 8.5, c: l.sit.classe === 'pago' ? VERDE : TINTA });
             convAtual = l.convenio;
           }
-          y -= 6; pagina.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.5, color: LINHA }); y -= 13;
+          y -= 5; pagina.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.5, color: LINHA }); y -= 12;
         }
       }
       y -= 10;
@@ -1805,6 +1811,13 @@
     }
     if (lin) texto(lin, M, y, { tam: 7.5, c: CINZA });
 
+    // CLINICAR: reduz a página alta para uma A4 deitada (mantém a proporção e centraliza na largura)
+    if (r.procedimentos && H > A4 && doc.getPageCount() === 1){
+      const pg = doc.getPage(0), s = A4 / H;
+      pg.scaleContent(s, s);
+      pg.translateContent((W - W * s) / 2, 0);
+      pg.setSize(W, A4);
+    }
     // Capas: os PDFs dos protocolos da competência, um atrás do outro (só quando pedido).
     const falhas = [];
     for (let i = 0; i < protocolos.length; i++){

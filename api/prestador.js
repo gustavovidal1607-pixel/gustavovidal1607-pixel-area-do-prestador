@@ -223,10 +223,14 @@ module.exports = L.rota(async (req, res) => {
         if (l.data && (!a.data || l.data < a.data)) a.data = l.data;
         a.itens.push({ codigo: l.codigo, valor: l.faturado, ref: l });
       }
-      // cada parte do atendimento (PFR / PSG do mesmo dia = dois atendimentos) marca as linhas dela
-      for (const p of L.resumirAtendimentos(regraProc, [...ats.values()]).partes) for (const it of p.itens){
-        Object.assign(it.ref, { proc_at: p.id, proc_conv: p.proc_conv, proc_tipo: p.proc_tipo, proc_var: p.proc_var || null, proc_unit: p.proc_unit, proc_dif: p.proc_dif });
+      // cada parte do atendimento (PFR / PSG do mesmo dia = dois atendimentos) marca as linhas dela; os cartões usam o resumo
+      // (mesmo número do Painel: uma parte pode valer 2 unidades — qtd 2 — ou dois tipos — PLESTIS + CPAP extra)
+      const rp = L.resumirAtendimentos(regraProc, [...ats.values()]);
+      for (const p of rp.partes) for (const it of p.itens){
+        Object.assign(it.ref, { proc_at: p.id, proc_conv: p.proc_conv, proc_tipo: p.proc_tipo, proc_var: p.proc_var || null, proc_unit: p.proc_unit,
+          proc_dif: p.proc_dif, proc_chaves: p.proc_chaves });
       }
+      return L.responder(res, 200, { prestador, mes, linhas, por_procedimento: { ordem: L.PROCEDIMENTOS_GUIA[regraProc].ordem, linhas: rp.linhas }, ...infoMedico });
     }
     return L.responder(res, 200, { prestador, mes, linhas, ...infoMedico });
   }
@@ -316,7 +320,7 @@ module.exports = L.rota(async (req, res) => {
       );
       const situacao = {};
       for (const s of sits){
-        const k = /^UNIMED/.test(s.convenio) && s.operadora ? s.operadora : s.convenio;
+        const k = /^UNIMED/.test(s.convenio) && s.operadora ? (/MACA/.test(s.operadora.normalize('NFD').replace(/[̀-ͯ]/g, '')) ? 'UNIMED MACAÉ' : 'UNIMED INTERCÂMBIO') : s.convenio;
         const x = situacao[k] || (situacao[k] = { n_pagos: 0, n_aguardando: 0, tudo_glosado: true, pago_de: null, data_pagamento: null, previsao: null });
         x.n_pagos += s.n_pagos; x.n_aguardando += s.n_aguardando; x.tudo_glosado = x.tudo_glosado && !!s.tudo_glosado;
         if (s.pago_de && (!x.pago_de || s.pago_de < x.pago_de)) x.pago_de = s.pago_de;
