@@ -42,6 +42,7 @@ const ABAS_EXCLUSIVAS = { 'PATHOLOGY': ['lotes'] };
 //                      dos cartões da aba Lotes Bradesco; no Faturas filtram, no Painel abrem Faturas já filtrada
 //   faturasAbertas     Faturas: os blocos (convênio/lote) já vêm ABERTOS; clicar fecha
 //   painelTipos        Painel conta SÓ estes tipos de guia (cartões, por convênio, gráfico); os outros só em Faturas
+//   painelProcedimentos  Painel: por convênio, guias e faturado por tipo de procedimento (regra em PROCEDIMENTOS_GUIA)
 //   filtroAcatadas     Faturas: filtro "Acatadas" e as situações pelo selo da linha (Glosadas não inclui as acatadas)
 // Gustavo 10/12/2026: pacote "honorários" do MARCELO RAPOSO, que vale também para NILTON e FERNANDO DE SIQUEIRA:
 // cartões por tipo em Faturas, blocos abertos, ACATADO cinza + filtro, Painel e Resumo só de honorários (GIH).
@@ -53,9 +54,40 @@ const PERSONALIZACAO = {
   // Fernando: SEM painelTipos por enquanto — as planilhas dele (Bradesco, Petrobras, Unimed) não têm nenhuma guia
   // GIH/honorário (só consulta e SADT): Painel e Resumo ficariam vazios. Ligar quando houver honorário (10/12).
   'FERNANDO DE SIQUEIRA': { ...PACOTE_HONORARIOS, painelTipos: undefined },   // Gustavo 10/12 (Fernando Siqueira Baptista)
+  'CLINICAR': { painelProcedimentos: 'CLINICAR' },   // Gustavo 11/12: Painel por convênio e procedimento (mesma regra do resumo mensal)
   'OXIGENIO': { lotesTabela: true, statusPlanilha: true },   // Gustavo 09/12: lote = uma linha clicável; STATUS da planilha manda
   'FACIAL CARE': { lotesTabela: true, statusPlanilha: true },   // Gustavo 09/12: mesma visualização da OXIGENIO
 };
+// Tipo de procedimento do ATENDIMENTO (opção painelProcedimentos — Gustavo 11/12/2026). Atendimento = mesmo convênio +
+// paciente (carteirinha + nome) + data: o mesmo paciente pode ter 2+ guias no mesmo dia, cada uma com um código autorizado;
+// juntando os códigos é que sai o tipo (NÃO por guia). CLINICAR: PLESTIS se tiver 40105016/024/040/083/091 (os PFR do
+// mesmo paciente/dia contam dentro); senão PFR (40105032/067/075, 41401514; SulAmérica 64601226); senão PSG (40103536,
+// 40103528, 84220007, 96013214; SulAmérica 64601382 — o 84220007 junto de CPAP é PSG); senão CPAP (só 40103544/96013230);
+// senão Outros (com os códigos, para ensinar depois). Valor = todos os procedimentos do atendimento.
+const PROCEDIMENTOS_GUIA = {
+  CLINICAR: {
+    ordem: ['PFR', 'PLESTIS', 'PSG', 'CPAP', 'OUTROS'],
+    regras: [
+      ['PLESTIS', ['40105016', '40105024', '40105040', '40105083', '40105091']],
+      ['PFR', ['40105032', '40105067', '40105075', '41401514', '64601226']],
+      ['PSG', ['40103536', '40103528', '84220007', '96013214', '64601382']],
+      ['CPAP', ['40103544', '96013230']],
+    ],
+  },
+};
+function tipoProcedimentoGuia(regra, codigos){
+  const r = PROCEDIMENTOS_GUIA[regra];
+  if (!r) return 'OUTROS';
+  const cods = new Set((codigos || []).map(c => String(c || '').replace(/\D/g, '')));
+  const achou = r.regras.find(([, lista]) => lista.some(c => cods.has(c)));
+  return achou ? achou[0] : 'OUTROS';
+}
+// códigos do atendimento que não estão em nenhuma regra (para "Outros")
+function codigosForaDaRegra(regra, codigos){
+  const r = PROCEDIMENTOS_GUIA[regra];
+  const todos = new Set(r ? r.regras.flatMap(([, l]) => l) : []);
+  return [...new Set((codigos || []).map(c => String(c || '').replace(/\D/g, '')).filter(c => c && !todos.has(c)))].sort();
+}
 const opcoesPrestador = nome => ({ ...(PERSONALIZACAO[String(nome || '').trim().toUpperCase()] || {}) });
 const abasExtras = nome => (ABAS_EXCLUSIVAS[String(nome || '').trim().toUpperCase()] || [])
   .concat(opcoesPrestador(nome).abaRecursos ? ['recursos'] : []);
@@ -622,7 +654,7 @@ function hojeBrasil(){
 }
 
 module.exports = {
-  LIMITE_PDF, LIMITE_PDF_DIRETO, CONVENIOS_PRESTADOR, TIPOS_REPASSE, slug, ehCompetencia, abasExtras, abasDoPrestador, opcoesPrestador, PERSONALIZACAO,
+  LIMITE_PDF, LIMITE_PDF_DIRETO, CONVENIOS_PRESTADOR, TIPOS_REPASSE, slug, ehCompetencia, abasExtras, abasDoPrestador, opcoesPrestador, PERSONALIZACAO, PROCEDIMENTOS_GUIA, tipoProcedimentoGuia, codigosForaDaRegra,
   REGRAS_PREVISAO, sugerirPrevisao, ultimoDiaUtil,
   prepararBanco, hashSenha, conferirSenha, normalizarLogin,
   abrirSessao, fecharSessao, usuarioDaSessao, exigirUsuario,

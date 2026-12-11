@@ -556,6 +556,9 @@ button.lote-cabeca:focus-visible{outline:2px solid var(--azul); outline-offset:-
 .sit.detalhamento{background:#FFF4C2; color:#7A5A00;}
 .sit.lanc-aguardando{background:var(--azul-claro); color:var(--azul);}
 .sit.lanc-recurso{background:#B3261E; color:#fff;}   /* RECURSO: lançado há mais de 2 meses e não pago (vermelho forte) */
+/* Painel por convênio e procedimento (CLINICAR, Gustavo 11/12/2026) */
+.tabela-procedimentos tr.proc-ini th, .tabela-procedimentos tr.proc-ini td{border-top:2px solid var(--linha);}
+.tabela-procedimentos tr.proc-sub th, .tabela-procedimentos tr.proc-sub td{font-weight:600; background:#F6F9FC;}
 .sit.lanc-negado{background:#4A5868; color:#fff;}   /* RECURSO NEGADO (lançamentos) */
 .lanc-cartoes{grid-template-columns:repeat(5, minmax(0, 1fr)); margin-bottom:14px;}
 .cartao.lanc-recurso{border-top-color:#B3261E;}

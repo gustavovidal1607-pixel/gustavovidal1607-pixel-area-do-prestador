@@ -82,7 +82,30 @@ module.exports = L.rota(async (req, res) => {
         GROUP BY competencia, convenio, tipo`,
       [prestadorId, medico, soTipos]
     );
-    return L.responder(res, 200, { prestador, linhas, por_tipo: porTipo, proximos, hoje: L.hojeBrasil(), atualizado_em: sync && sync.quando, ...infoMedico });
+    // Por convênio e tipo de procedimento (opção painelProcedimentos — Gustavo 11/12/2026, CLINICAR): cada ATENDIMENTO
+    // (convênio + carteirinha + nome do paciente + data) vai inteiro para o tipo dele (L.tipoProcedimentoGuia);
+    // qtd = atendimentos, valor = faturado de todos os procedimentos do atendimento. Linha sem data = a guia.
+    const regraProc = L.opcoesPrestador(prestador.nome).painelProcedimentos;
+    let porProcedimento;
+    if (regraProc){
+      const guias = await db.query(
+        `SELECT competencia, convenio, array_agg(DISTINCT codigo) AS codigos, COALESCE(sum(faturado), 0)::float8 AS valor
+           FROM producao WHERE prestador_id = $1 AND ($2::text IS NULL OR ($2 = '-' AND medico IS NULL) OR medico = $2)
+          GROUP BY competencia, convenio, COALESCE(carteirinha, ''), upper(trim(COALESCE(paciente, ''))),
+                   COALESCE(to_char(data, 'YYYY-MM-DD'), 'guia-' || COALESCE(guia, 'linha-' || id))`,
+        [prestadorId, medico]
+      );
+      const por = new Map();
+      for (const g of guias){
+        const tipo = L.tipoProcedimentoGuia(regraProc, g.codigos);
+        const k = `${g.competencia}|${g.convenio}|${tipo}`;
+        if (!por.has(k)) por.set(k, { competencia: g.competencia, convenio: g.convenio, tipo, qtd: 0, valor: 0, codigos: [] });
+        const x = por.get(k); x.qtd++; x.valor = Math.round((x.valor + g.valor) * 100) / 100;
+        if (tipo === 'OUTROS') x.codigos = [...new Set([...x.codigos, ...L.codigosForaDaRegra(regraProc, g.codigos)])].sort();
+      }
+      porProcedimento = { ordem: L.PROCEDIMENTOS_GUIA[regraProc].ordem, linhas: Array.from(por.values()) };
+    }
+    return L.responder(res, 200, { prestador, linhas, por_tipo: porTipo, por_procedimento: porProcedimento, proximos, hoje: L.hojeBrasil(), atualizado_em: sync && sync.quando, ...infoMedico });
   }
 
   // Aba exclusiva "Lotes Bradesco" (só quem tem a aba: PATHOLOGY). Lotes do ano pela data de envio.

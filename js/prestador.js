@@ -213,7 +213,7 @@
     try {
       if (!P.painel){
         const r = await CF().api(`/api/prestador?acao=painel${qMedico()}`);
-        P.painel = r.linhas; P.atualizado = r.atualizado_em; P.proximos = r.proximos || []; P.hoje = r.hoje; P.porTipo = r.por_tipo || [];
+        P.painel = r.linhas; P.atualizado = r.atualizado_em; P.proximos = r.proximos || []; P.hoje = r.hoje; P.porTipo = r.por_tipo || []; P.porProc = r.por_procedimento || null;
         P.medicos = r.medicos || []; P.semMedico = !!r.sem_medico;
         const comps = competencias();
         if (P.comp === null) P.comp = comps[0] || '';
@@ -359,6 +359,11 @@
         ${cartao('% de glosa', pct(t.pct_glosa), 'glosado ÷ faturado', 'pctglosa')}
       </div>
       ${!P.convenio ? secaoConvenios : ''}
+      ${OPC().painelProcedimentos && P.porProc ? `
+      <section class="painel">
+        <div class="bloco-titulo"><h3>Por convênio e procedimento · ${h(compNome(P.comp))}</h3></div>
+        ${tabelaProcedimentos(P.porProc.linhas.filter(l => (!P.convenio || l.convenio === P.convenio) && (!P.comp || l.competencia === P.comp)), P.porProc.ordem)}
+      </section>` : ''}
       <section class="painel bloco-grafico">
         <div class="bloco-titulo">
           <h3>Mês a mês${P.convenio ? ` · ${h(P.convenio)}` : ''}</h3>
@@ -418,6 +423,44 @@
 
   function cartao(rotulo, valor, sub, classe){
     return `<div class="cartao ${classe}"><span class="rotulo">${h(rotulo)}</span><strong class="valor">${valor}</strong>${sub ? `<small>${h(sub)}</small>` : ''}</div>`;
+  }
+
+  // Opção painelProcedimentos (Gustavo 11/12/2026, CLINICAR): por convênio, cada tipo de procedimento (PFR, PLESTIS,
+  // PSG, CPAP, Outros com os códigos) com a quantidade de atendimentos (paciente + data) e o valor faturado; total do
+  // convênio e total geral do mês.
+  function tabelaProcedimentos(linhas, ordem){
+    const por = {};
+    linhas.forEach(l => {
+      const c = (por[l.convenio] = por[l.convenio] || {});
+      const x = (c[l.tipo] = c[l.tipo] || { qtd: 0, valor: 0, codigos: [] });
+      x.qtd += l.qtd; x.valor += l.valor; x.codigos = [...new Set([...x.codigos, ...(l.codigos || [])])].sort();
+    });
+    const nomes = Object.keys(por).sort();
+    if (!nomes.length) return `<div class="vazio"><strong>Nada nesta competência</strong>Escolha outra competência acima.</div>`;
+    const oi = t => { const i = ordem.indexOf(t); return i < 0 ? ordem.length : i; };
+    let tq = 0, tv = 0;
+    const corpo = nomes.map(n => {
+      const tipos = Object.keys(por[n]).sort((a, b) => oi(a) - oi(b));
+      let q = 0, v = 0;
+      const ls = tipos.map((t, i) => { const x = por[n][t]; q += x.qtd; v += x.valor; return `
+        <tr class="${i === 0 ? 'proc-ini' : ''}">
+          <th scope="row" data-r="">${i === 0 ? `<button type="button" class="link" data-ver-faturas="${h(n)}" title="Ver as faturas">${h(n)}</button>` : ''}</th>
+          <td data-r="Procedimento">${t === 'OUTROS' ? `Outros${x.codigos.length ? ` <small class="quando">(${h(x.codigos.join(', '))})</small>` : ''}` : h(t)}</td>
+          <td data-r="Atendimentos">${x.qtd}</td>
+          <td data-r="Valor">${dinheiro(x.valor)}</td>
+        </tr>`; }).join('');
+      tq += q; tv += v;
+      return ls + `
+        <tr class="proc-sub"><th scope="row" data-r="">Total ${h(n)}</th><td></td><td data-r="Atendimentos">${q}</td><td data-r="Valor">${dinheiro(v)}</td></tr>`;
+    }).join('');
+    return `
+      <div class="rolagem">
+      <table class="tabela-valores tabela-procedimentos cartoes-mobile">
+        <thead><tr><th>Convênio</th><th>Procedimento</th><th>Atendimentos</th><th>Valor</th></tr></thead>
+        <tbody>${corpo}</tbody>
+        <tfoot><tr class="total"><th scope="row" data-r="">Total do mês</th><td></td><td data-r="Atendimentos">${tq}</td><td data-r="Valor">${dinheiro(tv)}</td></tr></tfoot>
+      </table>
+      </div>`;
   }
 
   function tabelaConvenios(linhas){
