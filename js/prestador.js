@@ -614,7 +614,7 @@
     caixa.innerHTML = `
       ${cabecalho('Faturas', OPC().faturasPorConvenio ? 'Atendimentos da competência por convênio, com a situação de cada procedimento. Clique no convênio para abrir.' : 'Lotes e guias da competência, com a situação de cada procedimento.', filtros({ todas: true }))}
       ${OPC().cartoesTipo ? `<div class="cartoes lotes-cartoes tipo-cartoes" id="fat-tipos"></div>` : ''}
-      ${OPC().painelProcedimentos ? `<div id="fat-proc"></div>` : ''}
+      ${''/* Gustavo 11/12 tarde: tirar os cartões de convênio/procedimento da Clinicar em Faturas (ficou muita coisa) */}
       <div class="pasta faturas-pasta">
         <div class="pasta-barra">
           <div class="pasta-resumo" id="fat-resumo"></div>
