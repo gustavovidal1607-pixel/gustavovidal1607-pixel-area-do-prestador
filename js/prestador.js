@@ -162,7 +162,7 @@
     if (sp === 'analise') etapas.push({ r: 'Em análise', t: 'para recurso' });
     if (recurso && (l.recurso_data || l.recurso_protocolo)) etapas.push({ r: 'Recursado', t: `${l.recurso_data ? dataBR(l.recurso_data) : ''}${l.recurso_protocolo ? ` · protocolo ${l.recurso_protocolo}` : ''}`.trim() });
     if (l.justificativa) etapas.push({ r: sp === 'acatada' ? 'Por que foi acatado' : recurso ? 'Recurso' : 'Justificativa', t: l.justificativa });
-    if (l.observacao) etapas.push({ r: recurso && !l.justificativa ? 'Recurso' : 'Observação', t: l.observacao });
+    if (l.observacao && !OPC().semObservacao) etapas.push({ r: recurso && !l.justificativa ? 'Recurso' : 'Observação', t: l.observacao });
     if (sp === 'recursado') etapas.push({ r: 'Resposta', t: 'aguardando o convênio' });
     if (sp === 'rec_recebido') etapas.push({ r: 'Recurso recebido', t: `${dinheiro(l.recebido)}${em(l.data_pagamento)}`, c: 'pos' });
     if (sp === 'rec_negado') etapas.push({ r: 'Recurso negado', t: em(l.data_pagamento).trim(), c: 'neg' });
