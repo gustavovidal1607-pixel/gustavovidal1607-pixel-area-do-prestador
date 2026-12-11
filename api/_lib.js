@@ -43,7 +43,7 @@ const ABAS_EXCLUSIVAS = { 'PATHOLOGY': ['lotes'] };
 //   faturasAbertas     Faturas: os blocos (convênio/lote) já vêm ABERTOS; clicar fecha
 //   painelTipos        Painel conta SÓ estes tipos de guia (cartões, por convênio, gráfico); os outros só em Faturas
 //   painelProcedimentos  Painel: por convênio, guias e faturado por tipo de procedimento (regra em PROCEDIMENTOS_GUIA)
-//   semObservacao      Faturas: a OBSERVAÇÃO da planilha não aparece na situação da guia (Gustavo 11/12)
+//   semObservacao      Faturas: a OBSERVAÇÃO da planilha só aparece nas guias ACATADAS (Gustavo 11/12)
 //   filtroRecursadas   Faturas: filtros Todas/Pagas/Glosadas/Recursadas/Aguardando; Glosadas = glosa sem recurso (glosado/parcial/em análise); Recursadas = recursado + recurso recebido/negado
 //   filtroAcatadas     Faturas: filtro "Acatadas" e as situações pelo selo da linha (Glosadas não inclui as acatadas)
 // Gustavo 10/12/2026: pacote "honorários" do MARCELO RAPOSO, que vale também para NILTON e FERNANDO DE SIQUEIRA:
