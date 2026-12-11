@@ -113,6 +113,10 @@ const PROCEDIMENTOS_GUIA = {
         { conv, tabela, tipo: 'PFR', preco: 114.40 }, { conv, tabela, tipo: 'PFR COM VOLUMES', preco: 140.53 }, { conv, tabela, tipo: 'PICO DE FLUXO', preco: 26.55 }]),
       ...[{ tipo: 'PSG', preco: 595.18 }, { tipo: 'CPAP', preco: 455.43 }, { tipo: 'PLESTIS', preco: 717.89 }, { tipo: 'PFR', preco: 114.40 },
           { tipo: 'PFR COM VOLUMES', preco: 140.53 }, { tipo: 'PICO DE FLUXO', preco: 26.55 }].map(x => ({ conv: 'UNIMED INTERCÂMBIO', tabela: 'NACIONAL', ...x })),
+      // Nacional: o Hilum fatura o PSG só com o 40103528 (363,12); a taxa de sala 60036206 (232,06) a Unimed paga em linha
+      // separada no espelho e o Ulisses a inclui na baixa (aí fecha 595,18). Antes do pagamento o PSG de 363,12 está certo
+      // (Gustavo 11/12: 9 PSG de nov/2026). Só de 11/2026 em diante: mar/abr pagos sem a taxa seguem como diferença.
+      { conv: 'UNIMED INTERCÂMBIO', tabela: 'NACIONAL', tipo: 'PSG', variante: 'taxa de sala paga à parte', preco: 363.12, desde: '2026-11' },
     ],
     // Unimed Intercâmbio tem duas tabelas válidas: cada atendimento fica na tabela cujo preço ele bate (empate: Nacional se a
     // operadora da planilha disser NACIONAL, senão Estadual) e aparece como "UNIMED INTERCÂMBIO ESTADUAL" / "... NACIONAL".
