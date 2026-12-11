@@ -559,6 +559,10 @@ button.lote-cabeca:focus-visible{outline:2px solid var(--azul); outline-offset:-
 /* Painel por convênio e procedimento (CLINICAR, Gustavo 11/12/2026) */
 .tabela-procedimentos tr.proc-ini th, .tabela-procedimentos tr.proc-ini td{border-top:2px solid var(--linha);}
 .tabela-procedimentos tr.proc-sub th, .tabela-procedimentos tr.proc-sub td{font-weight:600; background:#F6F9FC;}
+.tabela-procedimentos tr.proc-dif td{background:#FFF8EE;}
+.tabela-procedimentos td{text-align:left;}
+.proc-lista summary{cursor:pointer; color:var(--azul); font-size:12.5px;}
+.proc-lista ul{margin:6px 0 0; padding-left:18px; font-size:12.5px; color:var(--cinza);}
 .sit.lanc-negado{background:#4A5868; color:#fff;}   /* RECURSO NEGADO (lançamentos) */
 .lanc-cartoes{grid-template-columns:repeat(5, minmax(0, 1fr)); margin-bottom:14px;}
 .cartao.lanc-recurso{border-top-color:#B3261E;}

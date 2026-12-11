@@ -429,36 +429,41 @@
   // PSG, CPAP, Outros com os códigos) com a quantidade de atendimentos (paciente + data) e o valor faturado; total do
   // convênio e total geral do mês.
   function tabelaProcedimentos(linhas, ordem){
+    // Gustavo 11/12: cada tipo tem um valor certo por convênio (Valor unitário = Valor ÷ Atendimentos). Atendimento com
+    // total diferente fica numa linha à parte ("PFR – valor diferente"), com a lista para a equipe conferir.
     const por = {};
-    linhas.forEach(l => {
-      const c = (por[l.convenio] = por[l.convenio] || {});
-      const x = (c[l.tipo] = c[l.tipo] || { qtd: 0, valor: 0, codigos: [] });
-      x.qtd += l.qtd; x.valor += l.valor; x.codigos = [...new Set([...x.codigos, ...(l.codigos || [])])].sort();
-    });
+    linhas.forEach(l => { (por[l.convenio] = por[l.convenio] || []).push(l); });
     const nomes = Object.keys(por).sort();
     if (!nomes.length) return `<div class="vazio"><strong>Nada nesta competência</strong>Escolha outra competência acima.</div>`;
     const oi = t => { const i = ordem.indexOf(t); return i < 0 ? ordem.length : i; };
+    const lista = itens => `<details class="proc-lista"><summary>ver ${itens.length === 1 ? 'o atendimento' : `os ${itens.length} atendimentos`}</summary><ul>${itens.map(a =>
+      `<li><b>${h(a.paciente || '—')}</b> · ${a.data ? dataBR(a.data) : 'sem data'} · ${h((a.codigos || []).join(', '))} · ${dinheiro(a.valor)}</li>`).join('')}</ul></details>`;
     let tq = 0, tv = 0;
     const corpo = nomes.map(n => {
-      const tipos = Object.keys(por[n]).sort((a, b) => oi(a) - oi(b));
+      const ls = por[n].slice().sort((a, b) => oi(a.tipo) - oi(b.tipo) || (a.diferente ? 1 : 0) - (b.diferente ? 1 : 0));
       let q = 0, v = 0;
-      const ls = tipos.map((t, i) => { const x = por[n][t]; q += x.qtd; v += x.valor; return `
-        <tr class="${i === 0 ? 'proc-ini' : ''}">
+      const trs = ls.map((x, i) => { q += x.qtd; v += x.valor;
+        const nome = x.tipo === 'OUTROS' ? `Outros${x.codigos && x.codigos.length ? ` <small class="quando">(${h(x.codigos.join(', '))})</small>` : ''}`
+          : x.diferente ? `${h(x.tipo)} – valor diferente <span class="sit analise">Conferir</span>` : h(x.tipo);
+        const unit = x.tipo === 'OUTROS' || x.diferente ? '—' : dinheiro(x.unitario);
+        return `
+        <tr class="${i === 0 ? 'proc-ini' : ''}${x.diferente ? ' proc-dif' : ''}">
           <th scope="row" data-r="">${i === 0 ? `<button type="button" class="link" data-ver-faturas="${h(n)}" title="Ver as faturas">${h(n)}</button>` : ''}</th>
-          <td data-r="Procedimento">${t === 'OUTROS' ? `Outros${x.codigos.length ? ` <small class="quando">(${h(x.codigos.join(', '))})</small>` : ''}` : h(t)}</td>
+          <td data-r="Procedimento">${nome}${x.itens ? lista(x.itens) : ''}</td>
           <td data-r="Atendimentos">${x.qtd}</td>
           <td data-r="Valor">${dinheiro(x.valor)}</td>
+          <td data-r="Valor unitário">${unit}${x.diferente ? `<small class="quando bloco">certo: ${dinheiro(x.unitario)}</small>` : ''}</td>
         </tr>`; }).join('');
       tq += q; tv += v;
-      return ls + `
-        <tr class="proc-sub"><th scope="row" data-r="">Total ${h(n)}</th><td></td><td data-r="Atendimentos">${q}</td><td data-r="Valor">${dinheiro(v)}</td></tr>`;
+      return trs + `
+        <tr class="proc-sub"><th scope="row" data-r="">Total ${h(n)}</th><td></td><td data-r="Atendimentos">${q}</td><td data-r="Valor">${dinheiro(v)}</td><td></td></tr>`;
     }).join('');
     return `
       <div class="rolagem">
       <table class="tabela-valores tabela-procedimentos cartoes-mobile">
-        <thead><tr><th>Convênio</th><th>Procedimento</th><th>Atendimentos</th><th>Valor</th></tr></thead>
+        <thead><tr><th>Convênio</th><th>Procedimento</th><th>Atendimentos</th><th>Valor</th><th>Valor unitário</th></tr></thead>
         <tbody>${corpo}</tbody>
-        <tfoot><tr class="total"><th scope="row" data-r="">Total do mês</th><td></td><td data-r="Atendimentos">${tq}</td><td data-r="Valor">${dinheiro(tv)}</td></tr></tfoot>
+        <tfoot><tr class="total"><th scope="row" data-r="">Total do mês</th><td></td><td data-r="Atendimentos">${tq}</td><td data-r="Valor">${dinheiro(tv)}</td><td></td></tr></tfoot>
       </table>
       </div>`;
   }

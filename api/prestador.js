@@ -88,22 +88,50 @@ module.exports = L.rota(async (req, res) => {
     const regraProc = L.opcoesPrestador(prestador.nome).painelProcedimentos;
     let porProcedimento;
     if (regraProc){
-      const guias = await db.query(
-        `SELECT competencia, convenio, array_agg(DISTINCT codigo) AS codigos, COALESCE(sum(faturado), 0)::float8 AS valor
+      const ats = await db.query(
+        `SELECT competencia, convenio, max(operadora) AS operadora, COALESCE(carteirinha, '') AS carteirinha,
+                upper(trim(COALESCE(paciente, ''))) AS paciente, min(to_char(data, 'YYYY-MM-DD')) AS data,
+                array_agg(DISTINCT codigo) AS codigos, COALESCE(sum(faturado), 0)::float8 AS valor
            FROM producao WHERE prestador_id = $1 AND ($2::text IS NULL OR ($2 = '-' AND medico IS NULL) OR medico = $2)
           GROUP BY competencia, convenio, COALESCE(carteirinha, ''), upper(trim(COALESCE(paciente, ''))),
                    COALESCE(to_char(data, 'YYYY-MM-DD'), 'guia-' || COALESCE(guia, 'linha-' || id))`,
         [prestadorId, medico]
       );
-      const por = new Map();
-      for (const g of guias){
-        const tipo = L.tipoProcedimentoGuia(regraProc, g.codigos);
-        const k = `${g.competencia}|${g.convenio}|${tipo}`;
-        if (!por.has(k)) por.set(k, { competencia: g.competencia, convenio: g.convenio, tipo, qtd: 0, valor: 0, codigos: [] });
-        const x = por.get(k); x.qtd++; x.valor = Math.round((x.valor + g.valor) * 100) / 100;
-        if (tipo === 'OUTROS') x.codigos = [...new Set([...x.codigos, ...L.codigosForaDaRegra(regraProc, g.codigos)])].sort();
+      // Unimed: cada operadora (Macaé, Intercâmbio, Nacional) tem o seu preço -> linha própria.
+      const convDe = a => (/^UNIMED/.test(a.convenio) && a.operadora ? String(a.operadora).toUpperCase() : a.convenio);
+      const grupos = new Map();
+      for (const a of ats){
+        const tipo = L.tipoProcedimentoGuia(regraProc, a.codigos);
+        const k = `${a.competencia}|${convDe(a)}|${tipo}`;
+        if (!grupos.has(k)) grupos.set(k, { competencia: a.competencia, convenio: convDe(a), tipo, ats: [] });
+        grupos.get(k).ats.push(a);
       }
-      porProcedimento = { ordem: L.PROCEDIMENTOS_GUIA[regraProc].ordem, linhas: Array.from(por.values()) };
+      // Valor certo do tipo no convênio (Gustavo 11/12) = o total de atendimento que mais se repete na competência
+      // (centavo de arredondamento junta: 951,49 e 951,50 são o mesmo). Atendimento com total diferente (faltou código,
+      // guia do mesmo dia não juntou, valor diferente) vai para a linha "valor diferente", com a lista para conferir.
+      const linhas = [];
+      for (const g of grupos.values()){
+        const cont = new Map();
+        g.ats.forEach(a => { const c = Math.round(a.valor * 10) / 10; cont.set(c, (cont.get(c) || 0) + 1); });
+        const moda = [...cont.entries()].sort((x, y) => y[1] - x[1] || x[0] - y[0])[0][0];
+        const exatos = new Map();
+        g.ats.filter(a => Math.round(a.valor * 10) / 10 === moda).forEach(a => exatos.set(a.valor, (exatos.get(a.valor) || 0) + 1));
+        const unitario = [...exatos.entries()].sort((x, y) => y[1] - x[1] || x[0] - y[0])[0][0];
+        const certos = g.ats.filter(a => Math.abs(a.valor - unitario) <= 0.05);
+        const diferentes = g.ats.filter(a => Math.abs(a.valor - unitario) > 0.05);
+        const soma = ls => Math.round(ls.reduce((s, a) => s + a.valor, 0) * 100) / 100;
+        const outros = g.tipo === 'OUTROS' ? [...new Set(g.ats.flatMap(a => L.codigosForaDaRegra(regraProc, a.codigos)))].sort() : [];
+        if (g.tipo === 'OUTROS'){
+          linhas.push({ competencia: g.competencia, convenio: g.convenio, tipo: g.tipo, qtd: g.ats.length, valor: soma(g.ats), codigos: outros,
+            itens: g.ats.map(a => ({ paciente: a.paciente, data: a.data, codigos: (a.codigos || []).filter(Boolean).sort(), valor: a.valor })) });
+          continue;
+        }
+        linhas.push({ competencia: g.competencia, convenio: g.convenio, tipo: g.tipo, qtd: certos.length, valor: soma(certos), unitario });
+        if (diferentes.length) linhas.push({ competencia: g.competencia, convenio: g.convenio, tipo: g.tipo, diferente: true, qtd: diferentes.length,
+          valor: soma(diferentes), unitario, itens: diferentes.map(a => ({ paciente: a.paciente, data: a.data, codigos: (a.codigos || []).filter(Boolean).sort(), valor: a.valor }))
+            .sort((x, y) => String(x.data).localeCompare(String(y.data)) || x.paciente.localeCompare(y.paciente)) });
+      }
+      porProcedimento = { ordem: L.PROCEDIMENTOS_GUIA[regraProc].ordem, linhas };
     }
     return L.responder(res, 200, { prestador, linhas, por_tipo: porTipo, por_procedimento: porProcedimento, proximos, hoje: L.hojeBrasil(), atualizado_em: sync && sync.quando, ...infoMedico });
   }
