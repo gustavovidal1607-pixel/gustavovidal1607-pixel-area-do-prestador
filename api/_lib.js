@@ -58,12 +58,13 @@ const PERSONALIZACAO = {
   'OXIGENIO': { lotesTabela: true, statusPlanilha: true },   // Gustavo 09/12: lote = uma linha clicável; STATUS da planilha manda
   'FACIAL CARE': { lotesTabela: true, statusPlanilha: true },   // Gustavo 09/12: mesma visualização da OXIGENIO
 };
-// Tipo de procedimento do ATENDIMENTO (opção painelProcedimentos — Gustavo 11/12/2026). Atendimento = mesmo convênio +
-// paciente (carteirinha + nome) + data: o mesmo paciente pode ter 2+ guias no mesmo dia, cada uma com um código autorizado;
-// juntando os códigos é que sai o tipo (NÃO por guia). CLINICAR: PLESTIS se tiver 40105016/024/040/083/091 (os PFR do
-// mesmo paciente/dia contam dentro); senão PFR (40105032/067/075, 41401514; SulAmérica 64601226); senão PSG (40103536,
-// 40103528, 84220007, 96013214; SulAmérica 64601382 — o 84220007 junto de CPAP é PSG); senão CPAP (só 40103544/96013230);
-// senão Outros (com os códigos, para ensinar depois). Valor = todos os procedimentos do atendimento.
+// Procedimentos por ATENDIMENTO (opção painelProcedimentos — Gustavo 11/12/2026, CLINICAR). Atendimento = mesmo convênio +
+// paciente (carteirinha + nome) + data: as guias do mesmo paciente no mesmo dia juntam os códigos (NÃO por guia).
+// Paciente com DOIS procedimentos no mesmo dia (PFR + PSG, PLESTIS + PSG/CPAP) = DOIS atendimentos, cada um com os seus
+// códigos (blocos): bloco 1 = PLESTIS (40105016/024/040/083/091, com os PFR do mesmo dia) ou PFR (40105032/067/075,
+// 41401514; SulAmérica 64601226); bloco 2 = PSG (40103536, 40103528, 84220007, 96013214; SulAmérica 64601382) ou CPAP
+// (40103544/96013230 sem código de PSG junto). Código fora das regras vai junto do primeiro bloco do atendimento; sem
+// bloco nenhum = Outros (com os códigos, para ensinar depois). Cada parte é conferida com o valor certo do seu tipo.
 const PROCEDIMENTOS_GUIA = {
   CLINICAR: {
     ordem: ['PFR', 'PLESTIS', 'PSG', 'CPAP', 'OUTROS'],
@@ -73,12 +74,16 @@ const PROCEDIMENTOS_GUIA = {
       ['PSG', ['40103536', '40103528', '84220007', '96013214', '64601382']],
       ['CPAP', ['40103544', '96013230']],
     ],
+    blocos: [['PLESTIS', 'PFR'], ['PSG', 'CPAP']],
+    // Preço por plano (Gustavo 11/12): SulAmérica PSG 64601382 tem um valor certo por plano do beneficiário (regras.py da Sula).
+    precos: { 'SULAMÉRICA': { PSG: [['Direto', 726.27], ['Exato', 765.55], ['Clássico/Básico', 806.89], ['Especial/Executivo', 850.41]] } },
   },
 };
+const soDigitos = c => String(c || '').replace(/\D/g, '');
 function tipoProcedimentoGuia(regra, codigos){
   const r = PROCEDIMENTOS_GUIA[regra];
   if (!r) return 'OUTROS';
-  const cods = new Set((codigos || []).map(c => String(c || '').replace(/\D/g, '')));
+  const cods = new Set((codigos || []).map(soDigitos));
   const achou = r.regras.find(([, lista]) => lista.some(c => cods.has(c)));
   return achou ? achou[0] : 'OUTROS';
 }
@@ -86,46 +91,83 @@ function tipoProcedimentoGuia(regra, codigos){
 function codigosForaDaRegra(regra, codigos){
   const r = PROCEDIMENTOS_GUIA[regra];
   const todos = new Set(r ? r.regras.flatMap(([, l]) => l) : []);
-  return [...new Set((codigos || []).map(c => String(c || '').replace(/\D/g, '')).filter(c => c && !todos.has(c)))].sort();
+  return [...new Set((codigos || []).map(soDigitos).filter(c => c && !todos.has(c)))].sort();
 }
-// Classifica ATENDIMENTOS (opção painelProcedimentos): ats = [{ competencia, convenio, operadora, codigos, valor, ... }].
-// Marca em cada um: proc_conv (Unimed por operadora: Macaé/Inter/Nacional têm preços diferentes), proc_tipo, proc_unit
-// (valor certo do tipo no convênio = total de atendimento que mais se repete na competência; centavo de arredondamento
-// junta) e proc_dif (total diferente do valor certo -> "valor diferente", fora do unitário). Devolve o resumo por
-// competência + convênio + tipo (+ linha "valor diferente" com a lista), usado no Painel e nos cartões de Faturas.
-function resumirAtendimentos(regra, ats){
-  const convDe = a => (/^UNIMED/.test(a.convenio) && a.operadora ? String(a.operadora).toUpperCase() : a.convenio);
-  const grupos = new Map();
-  for (const a of ats){
-    a.proc_conv = convDe(a);
-    a.proc_tipo = tipoProcedimentoGuia(regra, a.codigos);
-    const k = `${a.competencia}|${a.proc_conv}|${a.proc_tipo}`;
-    if (!grupos.has(k)) grupos.set(k, { competencia: a.competencia, convenio: a.proc_conv, tipo: a.proc_tipo, ats: [] });
-    grupos.get(k).ats.push(a);
+// Divide um atendimento (itens = [{ codigo, valor, ref? }]) nas partes de cada bloco: [{ tipo, itens }].
+function partirAtendimento(regra, itens){
+  const r = PROCEDIMENTOS_GUIA[regra];
+  const classe = c => { const x = r.regras.find(([, l]) => l.includes(soDigitos(c))); return x ? x[0] : null; };
+  const partes = r.blocos.map(tipos => ({ tipos, itens: [] }));
+  const soltos = [];
+  for (const it of itens){
+    const cl = classe(it.codigo);
+    const p = cl && partes.find(x => x.tipos.includes(cl));
+    if (p) p.itens.push(it); else soltos.push(it);
   }
-  const soma = ls => Math.round(ls.reduce((s, a) => s + a.valor, 0) * 100) / 100;
-  const item = a => ({ paciente: a.paciente, data: a.data, codigos: (a.codigos || []).filter(Boolean).sort(), valor: a.valor });
+  const usadas = partes.filter(p => p.itens.length);
+  if (!usadas.length) return [{ tipo: 'OUTROS', itens }];
+  usadas[0].itens.push(...soltos);
+  return usadas.map(p => ({ tipo: tipoProcedimentoGuia(regra, p.itens.map(i => i.codigo)), itens: p.itens }));
+}
+// Classifica ATENDIMENTOS: ats = [{ id?, competencia, convenio, operadora, paciente, data, itens: [{ codigo, valor, ref? }] }].
+// Cada atendimento vira 1+ partes (partirAtendimento). Em cada parte: proc_conv (Unimed por operadora: Macaé/Inter/Nacional
+// têm preços diferentes), proc_tipo, proc_var (preço por plano, ex. SulAmérica PSG "Direto"), proc_unit (valor certo:
+// preço do plano ou o total que mais se repete na competência para o tipo no convênio; centavo de arredondamento junta) e
+// proc_dif (total diferente do valor certo -> "valor diferente", fora do unitário). Devolve { linhas: resumo por
+// competência + convênio + tipo (+ variante, + "valor diferente" com a lista), partes }.
+function resumirAtendimentos(regra, ats){
+  const cfg = PROCEDIMENTOS_GUIA[regra];
+  const convDe = a => (/^UNIMED/.test(a.convenio) && a.operadora ? String(a.operadora).toUpperCase() : a.convenio);
+  const r2 = v => Math.round(v * 100) / 100;
+  const partes = [];
+  for (const a of ats){
+    const itens = (a.itens || []).map(i => ({ ...i, codigo: soDigitos(i.codigo), valor: Number(i.valor) || 0 }));
+    partirAtendimento(regra, itens).forEach((p, n) => partes.push({ id: `${a.id || ''}#${n}`, competencia: a.competencia, proc_conv: convDe(a),
+      proc_tipo: p.tipo, paciente: a.paciente, data: a.data, itens: p.itens, codigos: [...new Set(p.itens.map(i => i.codigo).filter(Boolean))].sort(),
+      valor: r2(p.itens.reduce((s, i) => s + i.valor, 0)) }));
+  }
+  const grupos = new Map();
+  for (const p of partes){
+    const k = `${p.competencia}|${p.proc_conv}|${p.proc_tipo}`;
+    if (!grupos.has(k)) grupos.set(k, { competencia: p.competencia, convenio: p.proc_conv, tipo: p.proc_tipo, ps: [] });
+    grupos.get(k).ps.push(p);
+  }
+  const soma = ls => r2(ls.reduce((s, p) => s + p.valor, 0));
+  const item = p => ({ paciente: p.paciente, data: p.data, codigos: p.codigos, valor: p.valor });
+  const ordenar = ls => ls.map(item).sort((x, y) => String(x.data).localeCompare(String(y.data)) || String(x.paciente).localeCompare(String(y.paciente)));
   const linhas = [];
   for (const g of grupos.values()){
+    const base = { competencia: g.competencia, convenio: g.convenio, tipo: g.tipo };
     if (g.tipo === 'OUTROS'){
-      g.ats.forEach(a => { a.proc_dif = false; a.proc_unit = null; });
-      linhas.push({ competencia: g.competencia, convenio: g.convenio, tipo: g.tipo, qtd: g.ats.length, valor: soma(g.ats),
-        codigos: [...new Set(g.ats.flatMap(a => codigosForaDaRegra(regra, a.codigos)))].sort(), itens: g.ats.map(item) });
+      g.ps.forEach(p => { p.proc_dif = false; p.proc_unit = null; });
+      linhas.push({ ...base, qtd: g.ps.length, valor: soma(g.ps), codigos: [...new Set(g.ps.flatMap(p => codigosForaDaRegra(regra, p.codigos)))].sort(), itens: ordenar(g.ps) });
+      continue;
+    }
+    const precos = ((cfg.precos || {})[g.convenio] || {})[g.tipo];
+    if (precos){
+      // preço por plano: cada preço é uma linha certa; o que não for nenhum = valor diferente
+      for (const [nome, preco] of precos){
+        const ps = g.ps.filter(p => !p.proc_var && Math.abs(p.valor - preco) <= 0.05);
+        ps.forEach(p => { p.proc_var = nome; p.proc_unit = preco; p.proc_dif = false; });
+        if (ps.length) linhas.push({ ...base, variante: nome, qtd: ps.length, valor: soma(ps), unitario: preco });
+      }
+      const dif = g.ps.filter(p => !p.proc_var);
+      dif.forEach(p => { p.proc_unit = null; p.proc_dif = true; });
+      if (dif.length) linhas.push({ ...base, diferente: true, qtd: dif.length, valor: soma(dif), unitario: null, itens: ordenar(dif) });
       continue;
     }
     const cont = new Map();
-    g.ats.forEach(a => { const c = Math.round(a.valor * 10) / 10; cont.set(c, (cont.get(c) || 0) + 1); });
+    g.ps.forEach(p => { const c = Math.round(p.valor * 10) / 10; cont.set(c, (cont.get(c) || 0) + 1); });
     const moda = [...cont.entries()].sort((x, y) => y[1] - x[1] || x[0] - y[0])[0][0];
     const exatos = new Map();
-    g.ats.filter(a => Math.round(a.valor * 10) / 10 === moda).forEach(a => exatos.set(a.valor, (exatos.get(a.valor) || 0) + 1));
+    g.ps.filter(p => Math.round(p.valor * 10) / 10 === moda).forEach(p => exatos.set(p.valor, (exatos.get(p.valor) || 0) + 1));
     const unitario = [...exatos.entries()].sort((x, y) => y[1] - x[1] || x[0] - y[0])[0][0];
-    g.ats.forEach(a => { a.proc_unit = unitario; a.proc_dif = Math.abs(a.valor - unitario) > 0.05; });
-    const certos = g.ats.filter(a => !a.proc_dif), dif = g.ats.filter(a => a.proc_dif);
-    linhas.push({ competencia: g.competencia, convenio: g.convenio, tipo: g.tipo, qtd: certos.length, valor: soma(certos), unitario });
-    if (dif.length) linhas.push({ competencia: g.competencia, convenio: g.convenio, tipo: g.tipo, diferente: true, qtd: dif.length, valor: soma(dif), unitario,
-      itens: dif.map(item).sort((x, y) => String(x.data).localeCompare(String(y.data)) || String(x.paciente).localeCompare(String(y.paciente))) });
+    g.ps.forEach(p => { p.proc_unit = unitario; p.proc_dif = Math.abs(p.valor - unitario) > 0.05; });
+    const certos = g.ps.filter(p => !p.proc_dif), dif = g.ps.filter(p => p.proc_dif);
+    linhas.push({ ...base, qtd: certos.length, valor: soma(certos), unitario });
+    if (dif.length) linhas.push({ ...base, diferente: true, qtd: dif.length, valor: soma(dif), unitario, itens: ordenar(dif) });
   }
-  return linhas;
+  return { linhas, partes };
 }
 const opcoesPrestador = nome => ({ ...(PERSONALIZACAO[String(nome || '').trim().toUpperCase()] || {}) });
 const abasExtras = nome => (ABAS_EXCLUSIVAS[String(nome || '').trim().toUpperCase()] || [])

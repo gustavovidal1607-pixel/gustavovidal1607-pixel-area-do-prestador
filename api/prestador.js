@@ -91,13 +91,13 @@ module.exports = L.rota(async (req, res) => {
       const ats = await db.query(
         `SELECT competencia, convenio, max(operadora) AS operadora, COALESCE(carteirinha, '') AS carteirinha,
                 upper(trim(COALESCE(paciente, ''))) AS paciente, min(to_char(data, 'YYYY-MM-DD')) AS data,
-                array_agg(DISTINCT codigo) AS codigos, COALESCE(sum(faturado), 0)::float8 AS valor
+                json_agg(json_build_object('codigo', codigo, 'valor', faturado)) AS itens
            FROM producao WHERE prestador_id = $1 AND ($2::text IS NULL OR ($2 = '-' AND medico IS NULL) OR medico = $2)
           GROUP BY competencia, convenio, COALESCE(carteirinha, ''), upper(trim(COALESCE(paciente, ''))),
                    COALESCE(to_char(data, 'YYYY-MM-DD'), 'guia-' || COALESCE(guia, 'linha-' || id))`,
         [prestadorId, medico]
       );
-      const linhas = L.resumirAtendimentos(regraProc, ats);
+      const { linhas } = L.resumirAtendimentos(regraProc, ats);
       porProcedimento = { ordem: L.PROCEDIMENTOS_GUIA[regraProc].ordem, linhas };
     }
     return L.responder(res, 200, { prestador, linhas, por_tipo: porTipo, por_procedimento: porProcedimento, proximos, hoje: L.hojeBrasil(), atualizado_em: sync && sync.quando, ...infoMedico });
@@ -216,18 +216,16 @@ module.exports = L.rota(async (req, res) => {
       const ats = new Map();
       for (const l of linhas){
         const k = [l.convenio, l.carteirinha || '', String(l.paciente || '').trim().toUpperCase(), l.data || `guia-${l.guia || 'linha-' + l.id}`].join('|');
-        if (!ats.has(k)) ats.set(k, { competencia: mes, convenio: l.convenio, operadora: null, paciente: String(l.paciente || '').trim().toUpperCase(),
-          data: l.data, codigos: [], valor: 0, linhas: [] });
+        if (!ats.has(k)) ats.set(k, { id: k, competencia: mes, convenio: l.convenio, operadora: null, paciente: String(l.paciente || '').trim().toUpperCase(),
+          data: l.data, itens: [] });
         const a = ats.get(k);
         if (l.operadora && (!a.operadora || String(l.operadora) > a.operadora)) a.operadora = String(l.operadora);   // = max(operadora) do Painel
         if (l.data && (!a.data || l.data < a.data)) a.data = l.data;
-        if (l.codigo && !a.codigos.includes(l.codigo)) a.codigos.push(l.codigo);
-        a.valor = Math.round((a.valor + (Number(l.faturado) || 0)) * 100) / 100;
-        a.linhas.push(l); a.id = k;
+        a.itens.push({ codigo: l.codigo, valor: l.faturado, ref: l });
       }
-      L.resumirAtendimentos(regraProc, [...ats.values()]);
-      for (const a of ats.values()) for (const l of a.linhas){
-        l.proc_at = a.id; l.proc_conv = a.proc_conv; l.proc_tipo = a.proc_tipo; l.proc_unit = a.proc_unit; l.proc_dif = a.proc_dif;
+      // cada parte do atendimento (PFR / PSG do mesmo dia = dois atendimentos) marca as linhas dela
+      for (const p of L.resumirAtendimentos(regraProc, [...ats.values()]).partes) for (const it of p.itens){
+        Object.assign(it.ref, { proc_at: p.id, proc_conv: p.proc_conv, proc_tipo: p.proc_tipo, proc_var: p.proc_var || null, proc_unit: p.proc_unit, proc_dif: p.proc_dif });
       }
     }
     return L.responder(res, 200, { prestador, mes, linhas, ...infoMedico });

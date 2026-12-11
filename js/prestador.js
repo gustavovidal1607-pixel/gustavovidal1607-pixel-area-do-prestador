@@ -440,11 +440,11 @@
       `<li><b>${h(a.paciente || '—')}</b> · ${a.data ? dataBR(a.data) : 'sem data'} · ${h((a.codigos || []).join(', '))} · ${dinheiro(a.valor)}</li>`).join('')}</ul></details>`;
     let tq = 0, tv = 0;
     const corpo = nomes.map(n => {
-      const ls = por[n].slice().sort((a, b) => oi(a.tipo) - oi(b.tipo) || (a.diferente ? 1 : 0) - (b.diferente ? 1 : 0));
+      const ls = por[n].slice().sort((a, b) => oi(a.tipo) - oi(b.tipo) || (a.diferente ? 1 : 0) - (b.diferente ? 1 : 0) || (a.unitario || 0) - (b.unitario || 0));
       let q = 0, v = 0;
       const trs = ls.map((x, i) => { q += x.qtd; v += x.valor;
         const nome = x.tipo === 'OUTROS' ? `Outros${x.codigos && x.codigos.length ? ` <small class="quando">(${h(x.codigos.join(', '))})</small>` : ''}`
-          : x.diferente ? `${h(x.tipo)} – valor diferente <span class="sit analise">Conferir</span>` : h(x.tipo);
+          : x.diferente ? `${h(x.tipo)} – valor diferente <span class="sit analise">Conferir</span>` : h(x.variante ? `${x.tipo} – ${x.variante}` : x.tipo);
         const unit = x.tipo === 'OUTROS' || x.diferente ? '—' : dinheiro(x.unitario);
         return `
         <tr class="${i === 0 ? 'proc-ini' : ''}${x.diferente ? ' proc-dif' : ''}">
@@ -675,7 +675,7 @@
       && (!b || String(l.paciente || '').toUpperCase().includes(b) || String(l.guia || '').includes(b)));
     const t = somar(todas.map(l => ({ faturado: l.faturado, recebido: l.recebido, glosado: Math.max(0, l.glosado || 0), a_receber: l.situacao === 'aguardando' ? l.faturado : 0 })));
     const guias = new Set(todas.map(l => `${l.convenio}|${l.guia}`)).size;
-    $('#fat-resumo').innerHTML = `<strong>${h(compNome(P.comp))}</strong>${OPC().cartoesTipo && P.tipo ? ` · ${h(tipoNome(P.tipo))}` : ''}${P.procConv ? ` · ${h(CONVENIO_NOME[P.procConv] || P.procConv)}` : ''}${P.procTipo ? ` · ${h(P.procTipo.replace('|dif', ' – valor diferente').replace('OUTROS', 'Outros'))}` : ''} · ${guias} guia${guias === 1 ? '' : 's'} · faturado ${dinheiro(t.faturado)} · recebido ${dinheiro(t.recebido)}`;
+    $('#fat-resumo').innerHTML = `<strong>${h(compNome(P.comp))}</strong>${OPC().cartoesTipo && P.tipo ? ` · ${h(tipoNome(P.tipo))}` : ''}${P.procConv ? ` · ${h(CONVENIO_NOME[P.procConv] || P.procConv)}` : ''}${P.procTipo ? ` · ${h(P.procTipo.replace('|dif', ' – valor diferente').replace('|', ' – ').replace('OUTROS', 'Outros'))}` : ''} · ${guias} guia${guias === 1 ? '' : 's'} · faturado ${dinheiro(t.faturado)} · recebido ${dinheiro(t.recebido)}`;
     const alvo = $('#fat-lista');
     if (!lista.length){
       alvo.innerHTML = `<div class="vazio"><strong>${todas.length ? 'Nada com esse filtro' : 'Nada nesta competência'}</strong>${todas.length ? 'Mude a situação ou limpe a busca.' : 'Escolha outra competência ou convênio.'}</div>`;
@@ -761,7 +761,7 @@
     const convs = [...new Set(comProc.map(l => l.proc_conv))].sort();
     if (P.procConv && !convs.includes(P.procConv)){ P.procConv = ''; P.procTipo = ''; }
     const doConv = P.procConv ? comProc.filter(l => l.proc_conv === P.procConv) : comProc;
-    const chave = l => `${l.proc_tipo}${l.proc_dif ? '|dif' : ''}`;
+    const chave = l => `${l.proc_tipo}${l.proc_dif ? '|dif' : l.proc_var ? `|${l.proc_var}` : ''}`;
     const resumo = ls => {
       const ats = new Set(ls.map(l => l.proc_at)), units = [...new Set(ls.map(l => l.proc_unit).filter(u => u !== null && u !== undefined))];
       return { ats: ats.size, valor: ls.reduce((s, l) => s + (Number(l.faturado) || 0), 0), unit: units.length === 1 ? units[0] : null, units: units.length };
@@ -771,7 +771,8 @@
     const chaves = Object.keys(grupos).sort((a, b) => {
       const [ta, da] = a.split('|'), [tb, db] = b.split('|');
       const oi = t => { const i = ORDEM_PROC.indexOf(t); return i < 0 ? ORDEM_PROC.length : i; };
-      return oi(ta) - oi(tb) || (da ? 1 : 0) - (db ? 1 : 0);
+      const od = d => (!d ? 0 : d === 'dif' ? 2 : 1);
+      return oi(ta) - oi(tb) || od(da) - od(db) || (grupos[a][0].proc_unit || 0) - (grupos[b][0].proc_unit || 0);
     });
     if (P.procTipo && !chaves.includes(P.procTipo)) P.procTipo = '';
     const clic = (attr, k, ativo, dica) => `<div role="button" tabindex="0" ${attr}="${h(k)}" title="${h(dica)}" aria-pressed="${ativo}" class="cartao clicavel ${ativo ? 'ativo ' : ''}`;
@@ -779,10 +780,11 @@
       return cartao(nome, dinheiro(r.valor), `${r.ats} atendimento${r.ats === 1 ? '' : 's'}`, k ? 'tipo-guia' : 'faturado')
         .replace('<div class="cartao ', clic('data-proc-conv', k, ativo, k ? (ativo ? 'Clique de novo para ver todos' : `Ver só ${nome}`) : 'Ver todos os convênios')); };
     const cProc = k => { const ls = grupos[k], r = resumo(ls), [t, dif] = k.split('|'), ativo = P.procTipo === k;
-      const nome = t === 'OUTROS' ? 'Outros' : dif ? `${t} – valor diferente` : t;
-      const unit = t === 'OUTROS' ? 'sem valor certo' : dif ? `certo: ${r.unit !== null ? dinheiro(r.unit) : 'varia por convênio'} · conferir`
+      const ehDif = dif === 'dif', variante = dif && !ehDif ? dif : '';
+      const nome = t === 'OUTROS' ? 'Outros' : ehDif ? `${t} – valor diferente` : variante ? `${t} – ${variante}` : t;
+      const unit = t === 'OUTROS' ? 'sem valor certo' : ehDif ? `certo: ${r.unit !== null ? dinheiro(r.unit) : 'varia por convênio/plano'} · conferir`
         : r.unit !== null ? `unitário ${dinheiro(r.unit)}` : `unitário varia por convênio (${r.units})`;
-      return cartao(nome, dinheiro(r.valor), `${r.ats} atendimento${r.ats === 1 ? '' : 's'} · ${unit}`, dif ? 'proc-dif' : t === 'OUTROS' ? 'glosado' : 'recebido')
+      return cartao(nome, dinheiro(r.valor), `${r.ats} atendimento${r.ats === 1 ? '' : 's'} · ${unit}`, ehDif ? 'proc-dif' : t === 'OUTROS' ? 'glosado' : 'recebido')
         .replace('<div class="cartao ', clic('data-proc-tipo', k, ativo, ativo ? 'Clique de novo para ver todos' : `Ver só ${nome}`)); };
     caixa.innerHTML = `
       <div class="cartoes lotes-cartoes proc-convs">
