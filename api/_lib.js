@@ -84,7 +84,8 @@ const PROCEDIMENTOS_GUIA = {
     blocos: [['PLESTIS', 'PFR'], ['PSG', 'CPAP']],
     blocosConvenio: { 'UNIMED': [['PLESTIS', 'PFR'], ['PSG'], ['CPAP']] },
     // 84220007 junto de CPAP vai no bloco do CPAP (e o bloco conta como PSG: Bradesco 40103544 + 84220007 = preço do PSG)
-    juntoDe: { '84220007': 'CPAP' },
+    // a taxa de sala 60036206 é SEMPRE do PSG do mesmo paciente/dia, nunca do PLESTIS (Gustavo 11/12: Breno Mussi Mena 01/09)
+    juntoDe: { '84220007': 'CPAP', '60036206': 'PSG' },
     // Pacotes por convênio (tabela VALORES CLINICAR, 11/12): na Unimed a PLETISMOGRAFIA inclui o 40103544
     // (40103544 + 40105067 + 40105075 + 41401514 + 40105032 + 40105091 + 41501195): com PLESTIS no dia, ele fica no PLESTIS.
     pacotes: { 'UNIMED': { PLESTIS: ['40103544'] } },
