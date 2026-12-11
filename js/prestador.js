@@ -169,7 +169,8 @@
     if (l.resposta_operadora) etapas.push({ r: 'Resposta do convênio', t: l.resposta_operadora, c: 'motivo' });
     return etapas;
   }
-  // Linha logo abaixo da guia, na largura toda da tabela, texto corrido (statusPlanilha — Gustavo 09/12).
+  // Linha logo abaixo da guia, na largura toda da tabela, texto corrido (statusPlanilha — Gustavo 09/12; 11/12 também nas
+  // tabelas de guias do lote, CLAUDIA LEMOS: a Situação fica só com o selo e o detalhe vai embaixo da guia).
   function linhaDetalheGuia(l, colunas){
     const sp = statusDaLinha(l);
     if (!sp || sp === 'pago' || sp === 'aguardando' || sp === 'repasse') return '';
@@ -971,8 +972,8 @@
                   <td class="num" data-r="Faturado">${dinheiro(l.faturado)}</td>
                   <td class="num" data-r="Recebido">${l.recebido === null ? '—' : dinheiro(l.recebido)}</td>
                   <td class="num" data-r="Glosado">${l.glosado === null ? '—' : dinheiro(Math.max(0, l.glosado))}</td>
-                  <td class="c-sit" data-r="Situação">${selo(sit)}${historicoHtml(l)}</td>
-                </tr>`; }).join('')}
+                  <td class="c-sit" data-r="Situação">${selo(sit)}${OPC().statusPlanilha ? '' : historicoHtml(l)}</td>
+                </tr>${OPC().statusPlanilha ? linhaDetalheGuia(l, 11) : ''}`; }).join('')}
             </tbody>
           </table>
           </div>`;
@@ -992,8 +993,8 @@
                   <td class="num" data-r="Faturado">${dinheiro(l.faturado)}</td>
                   <td class="num" data-r="Recebido">${l.recebido === null ? '—' : dinheiro(l.recebido)}</td>
                   <td class="num" data-r="Glosado">${l.glosado === null ? '—' : dinheiro(Math.max(0, l.glosado))}</td>
-                  <td data-r="Situação">${selo(sit)}${historicoHtml(l)}</td>
-                </tr>`; }).join('')}
+                  <td data-r="Situação">${selo(sit)}${OPC().statusPlanilha ? '' : historicoHtml(l)}</td>
+                </tr>${OPC().statusPlanilha ? linhaDetalheGuia(l, 10) : ''}`; }).join('')}
             </tbody>
           </table>
           </div>`;
