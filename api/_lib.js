@@ -100,6 +100,11 @@ const PROCEDIMENTOS_GUIA = {
                                           { conv: 'SULAMÉRICA', tipo: 'PSG', variante: v, preco: depois, desde: '2026-12' }]),
       { conv: 'SULAMÉRICA', tipo: 'PFR', preco: 670.00, ate: '2026-12' },
       { conv: 'SULAMÉRICA', tipo: 'PFR', preco: 683.40, desde: '2026-12' },
+      // Petrobras e Bradesco: valores de referência conhecidos (Gustavo 11/12) — não usar a moda do mês (ex.: Petrobras PLESTIS
+      // de jun/ago a 613,99 sem o 40105083 é "valor diferente", o certo é 731,34).
+      { conv: 'PETROBRÁS', tipo: 'PFR', preco: 271.21 }, { conv: 'PETROBRÁS', tipo: 'PLESTIS', preco: 731.34 },
+      { conv: 'PETROBRÁS', tipo: 'PSG', preco: 740.00 }, { conv: 'PETROBRÁS', tipo: 'CPAP', preco: 750.00 },
+      ...['BRADESCO SAÚDE', 'BRADESCO OPERADORA'].flatMap(conv => [{ conv, tipo: 'PFR', preco: 129.36 }, { conv, tipo: 'PSG', preco: 951.49 }]),
       { conv: 'MEDISERVICE', tipo: 'PSG', variante: '40103536 + 84220007', preco: 951.49 },
       { conv: 'MEDISERVICE', tipo: 'PSG', variante: '40103528 + 40103544', preco: 728.69 },
       ...[['UNIMED MACAÉ', null], ['UNIMED INTERCÂMBIO', 'ESTADUAL']].flatMap(([conv, tabela]) => [
