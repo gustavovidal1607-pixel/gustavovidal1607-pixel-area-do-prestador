@@ -621,7 +621,7 @@
           <div class="pasta-filtros">
             <div class="segmento rolavel" role="group" aria-label="Situação">
               ${(OPC().filtroRecursadas
-                ? [['', 'Todas'], ['pago', 'Pagas'], ['parcial', 'Parciais'], ['recursado', 'Recursadas'], ['aguardando', 'Aguardando']]
+                ? [['', 'Todas'], ['pago', 'Pagas'], ['glosado', 'Glosadas'], ['recursado', 'Recursadas'], ['aguardando', 'Aguardando']]
                 : OPC().statusPlanilha
                 ? [['', 'Todas'], ['pago', 'Pagas'], ['aguardando', 'Aguardando'], ['recursado', 'Recursadas'], ['acatada', 'Acatadas'], ['analise', 'Em análise'], ['glosado', 'Glosadas']]
                 : [['', 'Todas'], ['pago', 'Pagas'], ['parcial', 'Parciais'], ['glosado', 'Glosadas'], ...(OPC().filtroAcatadas ? [['acatada', 'Acatadas']] : []), ...(OPC().atencaoEmAnalise ? [['analise', 'Em análise p/ recurso']] : []), ['aguardando', 'Aguardando']]).map(([v, n]) =>
@@ -676,7 +676,9 @@
     const b = P.busca.trim().toUpperCase();
     // filtroRecursadas (CLAUDIA LEMOS, Gustavo 11/12): "Recursadas" junta o recursado, o recurso recebido e o recurso negado
     const chaveFiltro0 = l => (OPC().statusPlanilha && statusDaLinha(l)) || (OPC().filtroAcatadas && sitLinha(l));   // statusPlanilha: filtra pelo STATUS
-    const chaveFiltro = l => { const k = chaveFiltro0(l); return OPC().filtroRecursadas && ['rec_recebido', 'rec_negado'].includes(k) ? 'recursado' : k; };
+    const chaveFiltro = l => { const k = chaveFiltro0(l); if (!OPC().filtroRecursadas) return k;
+      // Gustavo 11/12: Glosadas = glosa ainda SEM recurso (glosado, parcial, em análise); com recurso feito vai para Recursadas
+      return ['rec_recebido', 'rec_negado'].includes(k) ? 'recursado' : ['parcial', 'analise'].includes(k) ? 'glosado' : k; };
     const lista = todas.filter(l => (!P.filtroSit || (chaveFiltro(l) ? chaveFiltro(l) === P.filtroSit : (l.situacao === P.filtroSit || sitLinha(l) === P.filtroSit)))
       && (!b || String(l.paciente || '').toUpperCase().includes(b) || String(l.guia || '').includes(b)));
     const t = somar(todas.map(l => ({ faturado: l.faturado, recebido: l.recebido, glosado: Math.max(0, l.glosado || 0), a_receber: l.situacao === 'aguardando' ? l.faturado : 0 })));
