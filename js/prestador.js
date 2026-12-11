@@ -362,7 +362,7 @@
         ${cartao('% de glosa', pct(t.pct_glosa), 'glosado ÷ faturado', 'pctglosa')}
       </div>
       ${!P.convenio ? secaoConvenios : ''}
-      ${OPC().painelProcedimentos && P.porProc ? `
+      ${false /* Gustavo 11/12 tarde: 'Por convênio e procedimento' sai do Painel da Clinicar (fica só no Resumo) */ && OPC().painelProcedimentos && P.porProc ? `
       <section class="painel">
         <div class="bloco-titulo"><h3>Por convênio e procedimento · ${h(compNome(P.comp))}</h3></div>
         ${tabelaProcedimentos(P.porProc.linhas.filter(l => (!P.convenio || l.convenio === P.convenio) && (!P.comp || l.competencia === P.comp)), P.porProc.ordem)}
