@@ -43,6 +43,7 @@ const ABAS_EXCLUSIVAS = { 'PATHOLOGY': ['lotes'] };
 //   faturasAbertas     Faturas: os blocos (convênio/lote) já vêm ABERTOS; clicar fecha
 //   painelTipos        Painel conta SÓ estes tipos de guia (cartões, por convênio, gráfico); os outros só em Faturas
 //   painelProcedimentos  Painel: por convênio, guias e faturado por tipo de procedimento (regra em PROCEDIMENTOS_GUIA)
+//   filtroRecursadas   Faturas: filtros Todas/Pagas/Parciais/Recursadas/Aguardando; Recursadas inclui recurso recebido e negado
 //   filtroAcatadas     Faturas: filtro "Acatadas" e as situações pelo selo da linha (Glosadas não inclui as acatadas)
 // Gustavo 10/12/2026: pacote "honorários" do MARCELO RAPOSO, que vale também para NILTON e FERNANDO DE SIQUEIRA:
 // cartões por tipo em Faturas, blocos abertos, ACATADO cinza + filtro, Painel e Resumo só de honorários (GIH).
@@ -55,6 +56,7 @@ const PERSONALIZACAO = {
   // GIH/honorário (só consulta e SADT): Painel e Resumo ficariam vazios. Ligar quando houver honorário (10/12).
   'FERNANDO DE SIQUEIRA': { ...PACOTE_HONORARIOS, painelTipos: undefined },   // Gustavo 10/12 (Fernando Siqueira Baptista)
   'CLINICAR': { painelProcedimentos: 'CLINICAR' },   // Gustavo 11/12: Painel por convênio e procedimento (mesma regra do resumo mensal)
+  'CLAUDIA LEMOS': { statusPlanilha: true, filtroRecursadas: true },   // Gustavo 11/12: STATUS da planilha (recurso feito aparece como Recursado; recebido/negado também) e filtro "Recursadas" no lugar de "Glosadas"
   'OXIGENIO': { lotesTabela: true, statusPlanilha: true },   // Gustavo 09/12: lote = uma linha clicável; STATUS da planilha manda
   'FACIAL CARE': { lotesTabela: true, statusPlanilha: true },   // Gustavo 09/12: mesma visualização da OXIGENIO
 };
