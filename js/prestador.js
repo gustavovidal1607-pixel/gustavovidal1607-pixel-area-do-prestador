@@ -1401,16 +1401,15 @@
         ${lp.linhas.length ? `
         <div class="folha-rolagem">
         <table class="folha-tabela folha-proc">
-          <thead><tr><th>Convênio</th><th>Procedimento</th><th class="n">Atendimentos</th><th class="n">Valor</th><th class="n">Valor unitário</th><th class="sit-txt">Previsão de pagamento</th></tr></thead>
+          <thead><tr><th>Convênio</th><th>Procedimento</th><th class="n">Atendimentos</th><th class="n">Valor</th><th class="n">Valor unitário</th></tr></thead>
           <tbody>${lp.linhas.map(l => l.tipo === 'sub'
-            ? `<tr class="subtotal"><td></td><td>Total ${h(CONVENIO_NOME[l.convenio] || l.convenio)}</td><td class="n">${l.qtd}</td><td class="n">${dinheiro(l.valor)}</td><td></td><td></td></tr>`
+            ? `<tr class="subtotal"><td></td><td>Total ${h(CONVENIO_NOME[l.convenio] || l.convenio)}</td><td class="n">${l.qtd}</td><td class="n">${dinheiro(l.valor)}</td><td></td></tr>`
             : `<tr class="${l.primeira ? 'novo-conv' : ''}${l.diferente ? ' proc-dif' : ''}">
               <td class="conv">${l.primeira ? h(CONVENIO_NOME[l.convenio] || l.convenio) : ''}</td>
               <td>${h(l.nome)}</td>
               <td class="n">${l.qtd}</td><td class="n">${dinheiro(l.valor)}</td><td class="n">${l.unitario !== null ? dinheiro(l.unitario) : '—'}</td>
-              <td class="sit-txt ${l.sit ? l.sit.classe : ''}">${l.sit ? l.sit.partes.map(p => `<span>${h(p)}</span>`).join(' · ') : ''}</td>
             </tr>`).join('')}</tbody>
-          <tfoot><tr><td colspan="2">Total</td><td class="n">${lp.qtd}</td><td class="n">${dinheiro(lp.valor)}</td><td></td><td></td></tr></tfoot>
+          <tfoot><tr><td colspan="2">Total</td><td class="n">${lp.qtd}</td><td class="n">${dinheiro(lp.valor)}</td><td></td></tr></tfoot>
         </table>
         </div>` : `<p class="folha-vazio">Nada faturado nesta competência.</p>`}
         <div class="folha-total">

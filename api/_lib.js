@@ -122,7 +122,7 @@ const PROCEDIMENTOS_GUIA = {
       // Nacional: o Hilum fatura o PSG só com o 40103528 (363,12); a taxa de sala 60036206 (232,06) a Unimed paga em linha
       // separada no espelho e o Ulisses a inclui na baixa (aí fecha 595,18). Antes do pagamento o PSG de 363,12 está certo
       // (Gustavo 11/12: 9 PSG de nov/2026). Só de 11/2026 em diante: mar/abr pagos sem a taxa seguem como diferença.
-      { conv: 'UNIMED INTERCÂMBIO', tabela: 'NACIONAL', tipo: 'PSG', variante: 'taxa de sala paga à parte', preco: 363.12, desde: '2026-11' },
+      { conv: 'UNIMED INTERCÂMBIO', tabela: 'NACIONAL', tipo: 'PSG', variante: 'taxa de sala à parte', preco: 363.12, desde: '2026-11' },
     ],
     // Unimed Intercâmbio tem duas tabelas válidas: cada atendimento fica na tabela cujo preço ele bate (empate: Nacional se a
     // operadora da planilha disser NACIONAL, senão Estadual) e aparece como "UNIMED INTERCÂMBIO ESTADUAL" / "... NACIONAL".
@@ -218,7 +218,7 @@ function resumirAtendimentos(regra, ats){
     const glo = num(i.glosado !== undefined ? i.glosado : i.ref && i.ref.glosado);
     return rec !== null && Math.abs(rec - i.valor) <= 0.05 && !(glo > 0.05);
   });
-  const PAGO = 'conforme autorizado e pago';
+  const PAGO = 'conforme autorizado';   // Gustavo 11/12: o Resumo é de faturamento (sem falar de pagamento)
   const naoFecha = (p, unit) => pagoInteiro(p)
     ? [{ tipo: p.proc_tipo, variante: PAGO, unit: p.valor, qtd: 1, valor: p.valor }]
     : [{ tipo: p.proc_tipo, variante: null, unit, qtd: 1, valor: p.valor, dif: true }];
