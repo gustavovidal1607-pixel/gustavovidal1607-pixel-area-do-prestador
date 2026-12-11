@@ -766,9 +766,9 @@
   // atendimentos, valor e valor unitário — mesma regra por atendimento (convênio + paciente + data) do Painel (o servidor
   // marca cada linha: proc_at, proc_conv, proc_tipo, proc_unit, proc_dif). Clicar no convênio filtra os procedimentos e a
   // lista; clicar no procedimento filtra a lista; clicar de novo ou em Todos limpa. Devolve as linhas filtradas.
-  const ORDEM_PROC = ['PFR', 'PFR COM VOLUMES', 'PICO DE FLUXO', 'PLESTIS', 'PSG', 'CPAP', 'OUTROS'];
+  const ORDEM_PROC = ['PFR', 'PFR COM VOLUMES', 'PICO DE FLUXO', 'PLESTIS', 'PLETISMOGRAFIA', 'PSG', 'CPAP', 'OUTROS'];
   // nome do tipo na tela (Gustavo 11/12)
-  const NOME_PROC = { 'PICO DE FLUXO': 'Pico de fluxo (40105067 + 41401514)', 'PFR COM VOLUMES': 'PFR com volumes (40105032)' };
+  const NOME_PROC = { 'PLETISMOGRAFIA': 'Pletismografia por lateralidade (41501195)', 'PICO DE FLUXO': 'Pico de fluxo (40105067 + 41401514)', 'PFR COM VOLUMES': 'PFR com volumes (40105032)' };
   const nomeProc = t => NOME_PROC[t] || t;
   // resumo = linhas do servidor (mesmas do Painel: { convenio, tipo, variante, diferente, qtd, valor, unitario }); as linhas da
   // lista trazem proc_conv e proc_chaves ("tipo|variante|dif"). Números dos cartões = resumo, para bater com o Painel.

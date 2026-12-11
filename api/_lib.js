@@ -72,7 +72,7 @@ const PERSONALIZACAO = {
 // códigos, para ensinar depois). Cada parte é conferida com o valor certo do seu tipo.
 const PROCEDIMENTOS_GUIA = {
   CLINICAR: {
-    ordem: ['PFR', 'PFR COM VOLUMES', 'PICO DE FLUXO', 'PLESTIS', 'PSG', 'CPAP', 'OUTROS'],
+    ordem: ['PFR', 'PFR COM VOLUMES', 'PICO DE FLUXO', 'PLESTIS', 'PLETISMOGRAFIA', 'PSG', 'CPAP', 'OUTROS'],
     // Pico de fluxo (Gustavo 11/12: Marco Aurelio 20/10, Unimed Macaé, autorizados só 40105067 + 41401514 = R$ 26,55): parte de
     // PFR só com esses códigos (sem 40105075/40105032/64601226 nem PLESTIS) é outro procedimento, não PFR incompleto.
     // PFR da Unimed com 40105032 = "PFR com volumes" (140,53; sem ele 114,40 — Gustavo 11/12).
@@ -80,13 +80,15 @@ const PROCEDIMENTOS_GUIA = {
     regras: [
       ['PLESTIS', ['40105016', '40105024', '40105040', '40105083', '40105091']],
       ['PFR', ['40105032', '40105067', '40105075', '41401514', '64601226']],
+      // Gustavo 11/12 (Alda da Silva Couto 03/2026): 41501195 sozinho = pletismografia por lateralidade (R$ 54,00); com PLESTIS no dia vai no PLESTIS
+      ['PLETISMOGRAFIA', ['41501195']],
       ['PSG', ['40103536', '40103528', '84220007', '96013214', '64601382']],
       ['CPAP', ['40103544', '96013230']],
     ],
     // PSG e CPAP no mesmo dia: separados só na Unimed (Gustavo 11/12: Adayr/Gloria = PSG 549,89 + CPAP 475,92). Nos outros
     // o PSG cobra os dois códigos juntos (Mediservice 40103528 + 40103544 = 728,69; Bradesco 40103544 + 84220007 = 951,49).
-    blocos: [['PLESTIS', 'PFR'], ['PSG', 'CPAP']],
-    blocosConvenio: { 'UNIMED': [['PLESTIS', 'PFR'], ['PSG'], ['CPAP']] },
+    blocos: [['PLESTIS', 'PFR', 'PLETISMOGRAFIA'], ['PSG', 'CPAP']],
+    blocosConvenio: { 'UNIMED': [['PLESTIS', 'PFR', 'PLETISMOGRAFIA'], ['PSG'], ['CPAP']] },
     // 84220007 junto de CPAP vai no bloco do CPAP (e o bloco conta como PSG: Bradesco 40103544 + 84220007 = preço do PSG)
     // a taxa de sala 60036206 é SEMPRE do PSG do mesmo paciente/dia, nunca do PLESTIS (Gustavo 11/12: Breno Mussi Mena 01/09)
     juntoDe: { '84220007': 'CPAP', '60036206': 'PSG' },
@@ -114,9 +116,9 @@ const PROCEDIMENTOS_GUIA = {
       { conv: 'MEDISERVICE', tipo: 'PSG', variante: '40103528 + 40103544', preco: 728.69 },
       ...[['UNIMED MACAÉ', null], ['UNIMED INTERCÂMBIO', 'ESTADUAL']].flatMap(([conv, tabela]) => [
         { conv, tabela, tipo: 'PSG', preco: 549.89 }, { conv, tabela, tipo: 'CPAP', preco: 475.92 }, { conv, tabela, tipo: 'PLESTIS', preco: 738.38 },
-        { conv, tabela, tipo: 'PFR', preco: 114.40 }, { conv, tabela, tipo: 'PFR COM VOLUMES', preco: 140.53 }, { conv, tabela, tipo: 'PICO DE FLUXO', preco: 26.55 }]),
+        { conv, tabela, tipo: 'PFR', preco: 114.40 }, { conv, tabela, tipo: 'PFR COM VOLUMES', preco: 140.53 }, { conv, tabela, tipo: 'PICO DE FLUXO', preco: 26.55 }, { conv, tabela, tipo: 'PLETISMOGRAFIA', preco: 54.00 }]),
       ...[{ tipo: 'PSG', preco: 595.18 }, { tipo: 'CPAP', preco: 455.43 }, { tipo: 'PLESTIS', preco: 717.89 }, { tipo: 'PFR', preco: 114.40 },
-          { tipo: 'PFR COM VOLUMES', preco: 140.53 }, { tipo: 'PICO DE FLUXO', preco: 26.55 }].map(x => ({ conv: 'UNIMED INTERCÂMBIO', tabela: 'NACIONAL', ...x })),
+          { tipo: 'PFR COM VOLUMES', preco: 140.53 }, { tipo: 'PICO DE FLUXO', preco: 26.55 }, { tipo: 'PLETISMOGRAFIA', preco: 54.00 }].map(x => ({ conv: 'UNIMED INTERCÂMBIO', tabela: 'NACIONAL', ...x })),
       // Nacional: o Hilum fatura o PSG só com o 40103528 (363,12); a taxa de sala 60036206 (232,06) a Unimed paga em linha
       // separada no espelho e o Ulisses a inclui na baixa (aí fecha 595,18). Antes do pagamento o PSG de 363,12 está certo
       // (Gustavo 11/12: 9 PSG de nov/2026). Só de 11/2026 em diante: mar/abr pagos sem a taxa seguem como diferença.
