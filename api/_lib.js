@@ -61,10 +61,11 @@ const PERSONALIZACAO = {
 // Procedimentos por ATENDIMENTO (opção painelProcedimentos — Gustavo 11/12/2026, CLINICAR). Atendimento = mesmo convênio +
 // paciente (carteirinha + nome) + data: as guias do mesmo paciente no mesmo dia juntam os códigos (NÃO por guia).
 // Paciente com DOIS procedimentos no mesmo dia (PFR + PSG, PLESTIS + PSG/CPAP) = DOIS atendimentos, cada um com os seus
-// códigos (blocos): bloco 1 = PLESTIS (40105016/024/040/083/091, com os PFR do mesmo dia) ou PFR (40105032/067/075,
-// 41401514; SulAmérica 64601226); bloco 2 = PSG (40103536, 40103528, 84220007, 96013214; SulAmérica 64601382) ou CPAP
-// (40103544/96013230 sem código de PSG junto). Código fora das regras vai junto do primeiro bloco do atendimento; sem
-// bloco nenhum = Outros (com os códigos, para ensinar depois). Cada parte é conferida com o valor certo do seu tipo.
+// códigos (blocos): PLESTIS (40105016/024/040/083/091, com os PFR do mesmo dia) ou PFR (40105032/067/075, 41401514;
+// SulAmérica 64601226); PSG (40103536, 40103528, 84220007, 96013214; SulAmérica 64601382); CPAP (40103544/96013230; o
+// 84220007 junto de CPAP fica no bloco do CPAP e ele conta como PSG). Unimed: o 40103544 com PLESTIS no dia é do pacote
+// do PLESTIS. Código fora das regras vai junto do primeiro bloco do atendimento; sem bloco nenhum = Outros (com os
+// códigos, para ensinar depois). Cada parte é conferida com o valor certo do seu tipo.
 const PROCEDIMENTOS_GUIA = {
   CLINICAR: {
     ordem: ['PFR', 'PLESTIS', 'PSG', 'CPAP', 'OUTROS'],
@@ -74,7 +75,15 @@ const PROCEDIMENTOS_GUIA = {
       ['PSG', ['40103536', '40103528', '84220007', '96013214', '64601382']],
       ['CPAP', ['40103544', '96013230']],
     ],
+    // PSG e CPAP no mesmo dia: separados só na Unimed (Gustavo 11/12: Adayr/Gloria = PSG 549,89 + CPAP 475,92). Nos outros
+    // o PSG cobra os dois códigos juntos (Mediservice 40103528 + 40103544 = 728,69; Bradesco 40103544 + 84220007 = 951,49).
     blocos: [['PLESTIS', 'PFR'], ['PSG', 'CPAP']],
+    blocosConvenio: { 'UNIMED': [['PLESTIS', 'PFR'], ['PSG'], ['CPAP']] },
+    // 84220007 junto de CPAP vai no bloco do CPAP (e o bloco conta como PSG: Bradesco 40103544 + 84220007 = preço do PSG)
+    juntoDe: { '84220007': 'CPAP' },
+    // Pacotes por convênio (tabela VALORES CLINICAR, 11/12): na Unimed a PLETISMOGRAFIA inclui o 40103544
+    // (40103544 + 40105067 + 40105075 + 41401514 + 40105032 + 40105091 + 41501195): com PLESTIS no dia, ele fica no PLESTIS.
+    pacotes: { 'UNIMED': { PLESTIS: ['40103544'] } },
     // Preço por plano (Gustavo 11/12): SulAmérica PSG 64601382 tem um valor certo por plano do beneficiário (regras.py da Sula).
     precos: { 'SULAMÉRICA': { PSG: [['Direto', 726.27], ['Exato', 765.55], ['Clássico/Básico', 806.89], ['Especial/Executivo', 850.41]] } },
   },
@@ -94,10 +103,19 @@ function codigosForaDaRegra(regra, codigos){
   return [...new Set((codigos || []).map(soDigitos).filter(c => c && !todos.has(c)))].sort();
 }
 // Divide um atendimento (itens = [{ codigo, valor, ref? }]) nas partes de cada bloco: [{ tipo, itens }].
-function partirAtendimento(regra, itens){
+function partirAtendimento(regra, itens, convenio){
   const r = PROCEDIMENTOS_GUIA[regra];
-  const classe = c => { const x = r.regras.find(([, l]) => l.includes(soDigitos(c))); return x ? x[0] : null; };
-  const partes = r.blocos.map(tipos => ({ tipos, itens: [] }));
+  const classe0 = c => { const x = r.regras.find(([, l]) => l.includes(soDigitos(c))); return x ? x[0] : null; };
+  const presentes = new Set(itens.map(i => classe0(i.codigo)).filter(Boolean));
+  const pacote = Object.entries(r.pacotes || {}).filter(([cv]) => String(convenio || '').toUpperCase().startsWith(cv)).map(([, p]) => p);
+  const classe = c => {
+    const d = soDigitos(c);
+    for (const p of pacote) for (const [tipo, cods] of Object.entries(p)) if (presentes.has(tipo) && cods.includes(d)) return tipo;
+    if ((r.juntoDe || {})[d] && presentes.has(r.juntoDe[d])) return r.juntoDe[d];
+    return classe0(d);
+  };
+  const cvBlocos = Object.entries(r.blocosConvenio || {}).find(([cv]) => String(convenio || '').toUpperCase().startsWith(cv));
+  const partes = (cvBlocos ? cvBlocos[1] : r.blocos).map(tipos => ({ tipos, itens: [] }));
   const soltos = [];
   for (const it of itens){
     const cl = classe(it.codigo);
@@ -122,7 +140,7 @@ function resumirAtendimentos(regra, ats){
   const partes = [];
   for (const a of ats){
     const itens = (a.itens || []).map(i => ({ ...i, codigo: soDigitos(i.codigo), valor: Number(i.valor) || 0 }));
-    partirAtendimento(regra, itens).forEach((p, n) => partes.push({ id: `${a.id || ''}#${n}`, competencia: a.competencia, proc_conv: convDe(a),
+    partirAtendimento(regra, itens, a.convenio).forEach((p, n) => partes.push({ id: `${a.id || ''}#${n}`, competencia: a.competencia, proc_conv: convDe(a),
       proc_tipo: p.tipo, paciente: a.paciente, data: a.data, itens: p.itens, codigos: [...new Set(p.itens.map(i => i.codigo).filter(Boolean))].sort(),
       valor: r2(p.itens.reduce((s, i) => s + i.valor, 0)) }));
   }
