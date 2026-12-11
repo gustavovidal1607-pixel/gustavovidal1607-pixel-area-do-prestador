@@ -614,6 +614,7 @@
     caixa.innerHTML = `
       ${cabecalho('Faturas', OPC().faturasPorConvenio ? 'Atendimentos da competência por convênio, com a situação de cada procedimento. Clique no convênio para abrir.' : 'Lotes e guias da competência, com a situação de cada procedimento.', filtros({ todas: true }))}
       ${OPC().cartoesTipo ? `<div class="cartoes lotes-cartoes tipo-cartoes" id="fat-tipos"></div>` : ''}
+      ${OPC().painelProcedimentos ? `<div id="fat-proc"></div>` : ''}
       <div class="pasta faturas-pasta">
         <div class="pasta-barra">
           <div class="pasta-resumo" id="fat-resumo"></div>
@@ -664,14 +665,17 @@
         + TIPOS_CARTAO.map(([k, nome]) => cartaoTipo(k, nome, tot(doConv.filter(l => l.tipo === k)), P.tipo === k, P.tipo === k ? 'Clique de novo para ver todos' : `Ver só ${nome}`)).join('');
       ligarCartoesTipo(tiposCx, k => { P.tipo = k && P.tipo !== k ? k : ''; listaFaturas(); });
     }
-    const todas = OPC().cartoesTipo && P.tipo ? doConv.filter(l => l.tipo === P.tipo) : doConv;
+    let todas = OPC().cartoesTipo && P.tipo ? doConv.filter(l => l.tipo === P.tipo) : doConv;
+    // CLINICAR (painelProcedimentos, Gustavo 11/12): cartões de convênio (menores) e de procedimento (maiores).
+    const procCx = $('#fat-proc');
+    if (procCx) todas = cartoesProcedimento(procCx, doConv);
     const b = P.busca.trim().toUpperCase();
     const chaveFiltro = l => (OPC().statusPlanilha && statusDaLinha(l)) || (OPC().filtroAcatadas && sitLinha(l));   // statusPlanilha: filtra pelo STATUS
     const lista = todas.filter(l => (!P.filtroSit || (chaveFiltro(l) ? chaveFiltro(l) === P.filtroSit : (l.situacao === P.filtroSit || sitLinha(l) === P.filtroSit)))
       && (!b || String(l.paciente || '').toUpperCase().includes(b) || String(l.guia || '').includes(b)));
     const t = somar(todas.map(l => ({ faturado: l.faturado, recebido: l.recebido, glosado: Math.max(0, l.glosado || 0), a_receber: l.situacao === 'aguardando' ? l.faturado : 0 })));
     const guias = new Set(todas.map(l => `${l.convenio}|${l.guia}`)).size;
-    $('#fat-resumo').innerHTML = `<strong>${h(compNome(P.comp))}</strong>${OPC().cartoesTipo && P.tipo ? ` · ${h(tipoNome(P.tipo))}` : ''} · ${guias} guia${guias === 1 ? '' : 's'} · faturado ${dinheiro(t.faturado)} · recebido ${dinheiro(t.recebido)}`;
+    $('#fat-resumo').innerHTML = `<strong>${h(compNome(P.comp))}</strong>${OPC().cartoesTipo && P.tipo ? ` · ${h(tipoNome(P.tipo))}` : ''}${P.procConv ? ` · ${h(CONVENIO_NOME[P.procConv] || P.procConv)}` : ''}${P.procTipo ? ` · ${h(P.procTipo.replace('|dif', ' – valor diferente').replace('OUTROS', 'Outros'))}` : ''} · ${guias} guia${guias === 1 ? '' : 's'} · faturado ${dinheiro(t.faturado)} · recebido ${dinheiro(t.recebido)}`;
     const alvo = $('#fat-lista');
     if (!lista.length){
       alvo.innerHTML = `<div class="vazio"><strong>${todas.length ? 'Nada com esse filtro' : 'Nada nesta competência'}</strong>${todas.length ? 'Mude a situação ou limpe a busca.' : 'Escolha outra competência ou convênio.'}</div>`;
@@ -744,6 +748,55 @@
       cab.setAttribute('aria-expanded', String(abrir));
       cab.title = abrir ? dicaFechar : dicaAbrir;
     };
+  }
+
+  // Cartões da CLINICAR em Faturas (Gustavo 11/12/2026): em cima, um cartão menor por convênio (Unimed por operadora) +
+  // Todos; embaixo, um cartão maior por procedimento (PFR, PLESTIS, PSG, CPAP, Outros e os "valor diferente"), com
+  // atendimentos, valor e valor unitário — mesma regra por atendimento (convênio + paciente + data) do Painel (o servidor
+  // marca cada linha: proc_at, proc_conv, proc_tipo, proc_unit, proc_dif). Clicar no convênio filtra os procedimentos e a
+  // lista; clicar no procedimento filtra a lista; clicar de novo ou em Todos limpa. Devolve as linhas filtradas.
+  const ORDEM_PROC = ['PFR', 'PLESTIS', 'PSG', 'CPAP', 'OUTROS'];
+  function cartoesProcedimento(caixa, linhas){
+    const comProc = linhas.filter(l => l.proc_tipo);
+    const convs = [...new Set(comProc.map(l => l.proc_conv))].sort();
+    if (P.procConv && !convs.includes(P.procConv)){ P.procConv = ''; P.procTipo = ''; }
+    const doConv = P.procConv ? comProc.filter(l => l.proc_conv === P.procConv) : comProc;
+    const chave = l => `${l.proc_tipo}${l.proc_dif ? '|dif' : ''}`;
+    const resumo = ls => {
+      const ats = new Set(ls.map(l => l.proc_at)), units = [...new Set(ls.map(l => l.proc_unit).filter(u => u !== null && u !== undefined))];
+      return { ats: ats.size, valor: ls.reduce((s, l) => s + (Number(l.faturado) || 0), 0), unit: units.length === 1 ? units[0] : null, units: units.length };
+    };
+    const grupos = {};
+    doConv.forEach(l => { (grupos[chave(l)] = grupos[chave(l)] || []).push(l); });
+    const chaves = Object.keys(grupos).sort((a, b) => {
+      const [ta, da] = a.split('|'), [tb, db] = b.split('|');
+      const oi = t => { const i = ORDEM_PROC.indexOf(t); return i < 0 ? ORDEM_PROC.length : i; };
+      return oi(ta) - oi(tb) || (da ? 1 : 0) - (db ? 1 : 0);
+    });
+    if (P.procTipo && !chaves.includes(P.procTipo)) P.procTipo = '';
+    const clic = (attr, k, ativo, dica) => `<div role="button" tabindex="0" ${attr}="${h(k)}" title="${h(dica)}" aria-pressed="${ativo}" class="cartao clicavel ${ativo ? 'ativo ' : ''}`;
+    const cConv = (k, nome, ls) => { const r = resumo(ls), ativo = k ? P.procConv === k : !P.procConv;
+      return cartao(nome, dinheiro(r.valor), `${r.ats} atendimento${r.ats === 1 ? '' : 's'}`, k ? 'tipo-guia' : 'faturado')
+        .replace('<div class="cartao ', clic('data-proc-conv', k, ativo, k ? (ativo ? 'Clique de novo para ver todos' : `Ver só ${nome}`) : 'Ver todos os convênios')); };
+    const cProc = k => { const ls = grupos[k], r = resumo(ls), [t, dif] = k.split('|'), ativo = P.procTipo === k;
+      const nome = t === 'OUTROS' ? 'Outros' : dif ? `${t} – valor diferente` : t;
+      const unit = t === 'OUTROS' ? 'sem valor certo' : dif ? `certo: ${r.unit !== null ? dinheiro(r.unit) : 'varia por convênio'} · conferir`
+        : r.unit !== null ? `unitário ${dinheiro(r.unit)}` : `unitário varia por convênio (${r.units})`;
+      return cartao(nome, dinheiro(r.valor), `${r.ats} atendimento${r.ats === 1 ? '' : 's'} · ${unit}`, dif ? 'proc-dif' : t === 'OUTROS' ? 'glosado' : 'recebido')
+        .replace('<div class="cartao ', clic('data-proc-tipo', k, ativo, ativo ? 'Clique de novo para ver todos' : `Ver só ${nome}`)); };
+    caixa.innerHTML = `
+      <div class="cartoes lotes-cartoes proc-convs">
+        ${cConv('', 'Todos os convênios', comProc)}
+        ${convs.map(c => cConv(c, CONVENIO_NOME[c] || c, comProc.filter(l => l.proc_conv === c))).join('')}
+      </div>
+      <div class="cartoes lotes-cartoes proc-tipos">${chaves.map(cProc).join('')}</div>`;
+    const ligar = (sel, ir) => $$(sel, caixa).forEach(c => {
+      c.onclick = () => ir(c); c.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' '){ ev.preventDefault(); ir(c); } };
+    });
+    ligar('[data-proc-conv]', c => { const k = c.dataset.procConv; P.procConv = k && P.procConv !== k ? k : ''; P.procTipo = ''; listaFaturas(); });
+    ligar('[data-proc-tipo]', c => { const k = c.dataset.procTipo; P.procTipo = P.procTipo !== k ? k : ''; listaFaturas(); });
+    const atsFiltrados = new Set(doConv.filter(l => !P.procTipo || chave(l) === P.procTipo).map(l => l.proc_at));
+    return P.procConv || P.procTipo ? linhas.filter(l => atsFiltrados.has(l.proc_at)) : linhas;
   }
 
   // linha de Faturas no formato dos cartões por tipo (glosa negativa da Unimed não conta; acatado = STATUS ACATADO)

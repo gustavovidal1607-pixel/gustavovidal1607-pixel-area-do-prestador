@@ -560,6 +560,14 @@ button.lote-cabeca:focus-visible{outline:2px solid var(--azul); outline-offset:-
 .tabela-procedimentos tr.proc-ini th, .tabela-procedimentos tr.proc-ini td{border-top:2px solid var(--linha);}
 .tabela-procedimentos tr.proc-sub th, .tabela-procedimentos tr.proc-sub td{font-weight:600; background:#F6F9FC;}
 .tabela-procedimentos tr.proc-dif td{background:#FFF8EE;}
+/* Faturas da CLINICAR: cartões de convênio (menores) e de procedimento (maiores) */
+#fat-proc{margin-bottom:14px;}
+.proc-convs{grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:10px; margin-bottom:10px;}
+.proc-convs .cartao{padding:10px 12px;}
+.proc-convs .cartao .valor{font-size:15px;}
+.proc-convs .cartao .rotulo{font-size:11px;}
+.proc-tipos{grid-template-columns:repeat(auto-fill, minmax(210px, 1fr));}
+.cartao.proc-dif{border-top-color:#D9822B; background:#FFF8EE;}
 .tabela-procedimentos td{text-align:left;}
 .proc-lista summary{cursor:pointer; color:var(--azul); font-size:12.5px;}
 .proc-lista ul{margin:6px 0 0; padding-left:18px; font-size:12.5px; color:var(--cinza);}

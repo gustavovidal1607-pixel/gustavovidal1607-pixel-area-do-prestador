@@ -88,6 +88,45 @@ function codigosForaDaRegra(regra, codigos){
   const todos = new Set(r ? r.regras.flatMap(([, l]) => l) : []);
   return [...new Set((codigos || []).map(c => String(c || '').replace(/\D/g, '')).filter(c => c && !todos.has(c)))].sort();
 }
+// Classifica ATENDIMENTOS (opção painelProcedimentos): ats = [{ competencia, convenio, operadora, codigos, valor, ... }].
+// Marca em cada um: proc_conv (Unimed por operadora: Macaé/Inter/Nacional têm preços diferentes), proc_tipo, proc_unit
+// (valor certo do tipo no convênio = total de atendimento que mais se repete na competência; centavo de arredondamento
+// junta) e proc_dif (total diferente do valor certo -> "valor diferente", fora do unitário). Devolve o resumo por
+// competência + convênio + tipo (+ linha "valor diferente" com a lista), usado no Painel e nos cartões de Faturas.
+function resumirAtendimentos(regra, ats){
+  const convDe = a => (/^UNIMED/.test(a.convenio) && a.operadora ? String(a.operadora).toUpperCase() : a.convenio);
+  const grupos = new Map();
+  for (const a of ats){
+    a.proc_conv = convDe(a);
+    a.proc_tipo = tipoProcedimentoGuia(regra, a.codigos);
+    const k = `${a.competencia}|${a.proc_conv}|${a.proc_tipo}`;
+    if (!grupos.has(k)) grupos.set(k, { competencia: a.competencia, convenio: a.proc_conv, tipo: a.proc_tipo, ats: [] });
+    grupos.get(k).ats.push(a);
+  }
+  const soma = ls => Math.round(ls.reduce((s, a) => s + a.valor, 0) * 100) / 100;
+  const item = a => ({ paciente: a.paciente, data: a.data, codigos: (a.codigos || []).filter(Boolean).sort(), valor: a.valor });
+  const linhas = [];
+  for (const g of grupos.values()){
+    if (g.tipo === 'OUTROS'){
+      g.ats.forEach(a => { a.proc_dif = false; a.proc_unit = null; });
+      linhas.push({ competencia: g.competencia, convenio: g.convenio, tipo: g.tipo, qtd: g.ats.length, valor: soma(g.ats),
+        codigos: [...new Set(g.ats.flatMap(a => codigosForaDaRegra(regra, a.codigos)))].sort(), itens: g.ats.map(item) });
+      continue;
+    }
+    const cont = new Map();
+    g.ats.forEach(a => { const c = Math.round(a.valor * 10) / 10; cont.set(c, (cont.get(c) || 0) + 1); });
+    const moda = [...cont.entries()].sort((x, y) => y[1] - x[1] || x[0] - y[0])[0][0];
+    const exatos = new Map();
+    g.ats.filter(a => Math.round(a.valor * 10) / 10 === moda).forEach(a => exatos.set(a.valor, (exatos.get(a.valor) || 0) + 1));
+    const unitario = [...exatos.entries()].sort((x, y) => y[1] - x[1] || x[0] - y[0])[0][0];
+    g.ats.forEach(a => { a.proc_unit = unitario; a.proc_dif = Math.abs(a.valor - unitario) > 0.05; });
+    const certos = g.ats.filter(a => !a.proc_dif), dif = g.ats.filter(a => a.proc_dif);
+    linhas.push({ competencia: g.competencia, convenio: g.convenio, tipo: g.tipo, qtd: certos.length, valor: soma(certos), unitario });
+    if (dif.length) linhas.push({ competencia: g.competencia, convenio: g.convenio, tipo: g.tipo, diferente: true, qtd: dif.length, valor: soma(dif), unitario,
+      itens: dif.map(item).sort((x, y) => String(x.data).localeCompare(String(y.data)) || String(x.paciente).localeCompare(String(y.paciente))) });
+  }
+  return linhas;
+}
 const opcoesPrestador = nome => ({ ...(PERSONALIZACAO[String(nome || '').trim().toUpperCase()] || {}) });
 const abasExtras = nome => (ABAS_EXCLUSIVAS[String(nome || '').trim().toUpperCase()] || [])
   .concat(opcoesPrestador(nome).abaRecursos ? ['recursos'] : []);
@@ -654,7 +693,7 @@ function hojeBrasil(){
 }
 
 module.exports = {
-  LIMITE_PDF, LIMITE_PDF_DIRETO, CONVENIOS_PRESTADOR, TIPOS_REPASSE, slug, ehCompetencia, abasExtras, abasDoPrestador, opcoesPrestador, PERSONALIZACAO, PROCEDIMENTOS_GUIA, tipoProcedimentoGuia, codigosForaDaRegra,
+  LIMITE_PDF, LIMITE_PDF_DIRETO, CONVENIOS_PRESTADOR, TIPOS_REPASSE, slug, ehCompetencia, abasExtras, abasDoPrestador, opcoesPrestador, PERSONALIZACAO, PROCEDIMENTOS_GUIA, tipoProcedimentoGuia, codigosForaDaRegra, resumirAtendimentos,
   REGRAS_PREVISAO, sugerirPrevisao, ultimoDiaUtil,
   prepararBanco, hashSenha, conferirSenha, normalizarLogin,
   abrirSessao, fecharSessao, usuarioDaSessao, exigirUsuario,

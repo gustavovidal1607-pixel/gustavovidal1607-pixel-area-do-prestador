@@ -97,40 +97,7 @@ module.exports = L.rota(async (req, res) => {
                    COALESCE(to_char(data, 'YYYY-MM-DD'), 'guia-' || COALESCE(guia, 'linha-' || id))`,
         [prestadorId, medico]
       );
-      // Unimed: cada operadora (Macaé, Intercâmbio, Nacional) tem o seu preço -> linha própria.
-      const convDe = a => (/^UNIMED/.test(a.convenio) && a.operadora ? String(a.operadora).toUpperCase() : a.convenio);
-      const grupos = new Map();
-      for (const a of ats){
-        const tipo = L.tipoProcedimentoGuia(regraProc, a.codigos);
-        const k = `${a.competencia}|${convDe(a)}|${tipo}`;
-        if (!grupos.has(k)) grupos.set(k, { competencia: a.competencia, convenio: convDe(a), tipo, ats: [] });
-        grupos.get(k).ats.push(a);
-      }
-      // Valor certo do tipo no convênio (Gustavo 11/12) = o total de atendimento que mais se repete na competência
-      // (centavo de arredondamento junta: 951,49 e 951,50 são o mesmo). Atendimento com total diferente (faltou código,
-      // guia do mesmo dia não juntou, valor diferente) vai para a linha "valor diferente", com a lista para conferir.
-      const linhas = [];
-      for (const g of grupos.values()){
-        const cont = new Map();
-        g.ats.forEach(a => { const c = Math.round(a.valor * 10) / 10; cont.set(c, (cont.get(c) || 0) + 1); });
-        const moda = [...cont.entries()].sort((x, y) => y[1] - x[1] || x[0] - y[0])[0][0];
-        const exatos = new Map();
-        g.ats.filter(a => Math.round(a.valor * 10) / 10 === moda).forEach(a => exatos.set(a.valor, (exatos.get(a.valor) || 0) + 1));
-        const unitario = [...exatos.entries()].sort((x, y) => y[1] - x[1] || x[0] - y[0])[0][0];
-        const certos = g.ats.filter(a => Math.abs(a.valor - unitario) <= 0.05);
-        const diferentes = g.ats.filter(a => Math.abs(a.valor - unitario) > 0.05);
-        const soma = ls => Math.round(ls.reduce((s, a) => s + a.valor, 0) * 100) / 100;
-        const outros = g.tipo === 'OUTROS' ? [...new Set(g.ats.flatMap(a => L.codigosForaDaRegra(regraProc, a.codigos)))].sort() : [];
-        if (g.tipo === 'OUTROS'){
-          linhas.push({ competencia: g.competencia, convenio: g.convenio, tipo: g.tipo, qtd: g.ats.length, valor: soma(g.ats), codigos: outros,
-            itens: g.ats.map(a => ({ paciente: a.paciente, data: a.data, codigos: (a.codigos || []).filter(Boolean).sort(), valor: a.valor })) });
-          continue;
-        }
-        linhas.push({ competencia: g.competencia, convenio: g.convenio, tipo: g.tipo, qtd: certos.length, valor: soma(certos), unitario });
-        if (diferentes.length) linhas.push({ competencia: g.competencia, convenio: g.convenio, tipo: g.tipo, diferente: true, qtd: diferentes.length,
-          valor: soma(diferentes), unitario, itens: diferentes.map(a => ({ paciente: a.paciente, data: a.data, codigos: (a.codigos || []).filter(Boolean).sort(), valor: a.valor }))
-            .sort((x, y) => String(x.data).localeCompare(String(y.data)) || x.paciente.localeCompare(y.paciente)) });
-      }
+      const linhas = L.resumirAtendimentos(regraProc, ats);
       porProcedimento = { ordem: L.PROCEDIMENTOS_GUIA[regraProc].ordem, linhas };
     }
     return L.responder(res, 200, { prestador, linhas, por_tipo: porTipo, por_procedimento: porProcedimento, proximos, hoje: L.hojeBrasil(), atualizado_em: sync && sync.quando, ...infoMedico });
@@ -242,6 +209,27 @@ module.exports = L.rota(async (req, res) => {
         ORDER BY convenio, data_lote NULLS LAST, lote NULLS LAST, paciente, guia, id`,
       [prestadorId, mes, convenio, medico]
     );
+    // CLINICAR (opção painelProcedimentos — Gustavo 11/12/2026): cada linha leva o atendimento (convênio + paciente +
+    // data) e o tipo/valor certo dele, para os cartões de convênio e de procedimento de Faturas (mesma regra do Painel).
+    const regraProc = L.opcoesPrestador(prestador.nome).painelProcedimentos;
+    if (regraProc){
+      const ats = new Map();
+      for (const l of linhas){
+        const k = [l.convenio, l.carteirinha || '', String(l.paciente || '').trim().toUpperCase(), l.data || `guia-${l.guia || 'linha-' + l.id}`].join('|');
+        if (!ats.has(k)) ats.set(k, { competencia: mes, convenio: l.convenio, operadora: null, paciente: String(l.paciente || '').trim().toUpperCase(),
+          data: l.data, codigos: [], valor: 0, linhas: [] });
+        const a = ats.get(k);
+        if (l.operadora && (!a.operadora || String(l.operadora) > a.operadora)) a.operadora = String(l.operadora);   // = max(operadora) do Painel
+        if (l.data && (!a.data || l.data < a.data)) a.data = l.data;
+        if (l.codigo && !a.codigos.includes(l.codigo)) a.codigos.push(l.codigo);
+        a.valor = Math.round((a.valor + (Number(l.faturado) || 0)) * 100) / 100;
+        a.linhas.push(l); a.id = k;
+      }
+      L.resumirAtendimentos(regraProc, [...ats.values()]);
+      for (const a of ats.values()) for (const l of a.linhas){
+        l.proc_at = a.id; l.proc_conv = a.proc_conv; l.proc_tipo = a.proc_tipo; l.proc_unit = a.proc_unit; l.proc_dif = a.proc_dif;
+      }
+    }
     return L.responder(res, 200, { prestador, mes, linhas, ...infoMedico });
   }
 
