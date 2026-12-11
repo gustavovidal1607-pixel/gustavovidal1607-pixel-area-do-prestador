@@ -195,7 +195,7 @@
   // Faturas por convênio (opção faturasPorConvenio): ordem dos convênios no mês e dos tipos dentro do convênio.
   const ORDEM_CONVENIO = ['MACAÉ', 'INTERC', 'NACIONAL'];
   const ORDEM_TIPO = ['CONSULTA', 'SADT', 'HONORÁRIO'];
-  const CONVENIO_NOME = { 'UNIMED MACAÉ': 'Unimed Macaé', 'UNIMED INTERCÂMBIO': 'Unimed Intercâmbio', 'UNIMED NACIONAL': 'Unimed Nacional', 'UNIMED': 'Unimed','BRADESCO SAÚDE': 'Bradesco Saúde', 'BRADESCO OPERADORA': 'Bradesco Operadora', 'MEDISERVICE': 'Mediservice', 'SULAMÉRICA': 'SulAmérica', 'PETROBRÁS': 'Petrobras' };
+  const CONVENIO_NOME = { 'UNIMED MACAÉ': 'Unimed Macaé', 'UNIMED INTERCÂMBIO': 'Unimed Intercâmbio', 'UNIMED NACIONAL': 'Unimed Nacional', 'UNIMED INTER': 'Unimed Intercâmbio', 'UNIMED': 'Unimed','BRADESCO SAÚDE': 'Bradesco Saúde', 'BRADESCO OPERADORA': 'Bradesco Operadora', 'MEDISERVICE': 'Mediservice', 'SULAMÉRICA': 'SulAmérica', 'PETROBRÁS': 'Petrobras' };
 
   // Estado da Área do Prestador (zera a cada login).
   let P = null;
@@ -444,7 +444,7 @@
       let q = 0, v = 0;
       const trs = ls.map((x, i) => { q += x.qtd; v += x.valor;
         const nome = x.tipo === 'OUTROS' ? `Outros${x.codigos && x.codigos.length ? ` <small class="quando">(${h(x.codigos.join(', '))})</small>` : ''}`
-          : x.diferente ? `${h(x.tipo)} – valor diferente <span class="sit analise">Conferir</span>` : h(x.variante ? `${x.tipo} – ${x.variante}` : x.tipo);
+          : x.diferente ? `${h(nomeProc(x.tipo))} – valor diferente <span class="sit analise">Conferir</span>` : h(x.variante ? `${x.tipo} – ${x.variante}` : nomeProc(x.tipo));
         const unit = x.tipo === 'OUTROS' || x.diferente ? '—' : dinheiro(x.unitario);
         return `
         <tr class="${i === 0 ? 'proc-ini' : ''}${x.diferente ? ' proc-dif' : ''}">
@@ -755,7 +755,10 @@
   // atendimentos, valor e valor unitário — mesma regra por atendimento (convênio + paciente + data) do Painel (o servidor
   // marca cada linha: proc_at, proc_conv, proc_tipo, proc_unit, proc_dif). Clicar no convênio filtra os procedimentos e a
   // lista; clicar no procedimento filtra a lista; clicar de novo ou em Todos limpa. Devolve as linhas filtradas.
-  const ORDEM_PROC = ['PFR', 'PLESTIS', 'PSG', 'CPAP', 'OUTROS'];
+  const ORDEM_PROC = ['PFR', 'PICO DE FLUXO', 'PLESTIS', 'PSG', 'CPAP', 'OUTROS'];
+  // nome do tipo na tela (Pico de fluxo leva os códigos — Gustavo 11/12)
+  const NOME_PROC = { 'PICO DE FLUXO': 'Pico de fluxo (40105067 + 41401514)' };
+  const nomeProc = t => NOME_PROC[t] || t;
   function cartoesProcedimento(caixa, linhas){
     const comProc = linhas.filter(l => l.proc_tipo);
     const convs = [...new Set(comProc.map(l => l.proc_conv))].sort();
@@ -781,7 +784,7 @@
         .replace('<div class="cartao ', clic('data-proc-conv', k, ativo, k ? (ativo ? 'Clique de novo para ver todos' : `Ver só ${nome}`) : 'Ver todos os convênios')); };
     const cProc = k => { const ls = grupos[k], r = resumo(ls), [t, dif] = k.split('|'), ativo = P.procTipo === k;
       const ehDif = dif === 'dif', variante = dif && !ehDif ? dif : '';
-      const nome = t === 'OUTROS' ? 'Outros' : ehDif ? `${t} – valor diferente` : variante ? `${t} – ${variante}` : t;
+      const nome = t === 'OUTROS' ? 'Outros' : ehDif ? `${nomeProc(t)} – valor diferente` : variante ? `${t} – ${variante}` : nomeProc(t);
       const unit = t === 'OUTROS' ? 'sem valor certo' : ehDif ? `certo: ${r.unit !== null ? dinheiro(r.unit) : 'varia por convênio/plano'} · conferir`
         : r.unit !== null ? `unitário ${dinheiro(r.unit)}` : `unitário varia por convênio (${r.units})`;
       return cartao(nome, dinheiro(r.valor), `${r.ats} atendimento${r.ats === 1 ? '' : 's'} · ${unit}`, ehDif ? 'proc-dif' : t === 'OUTROS' ? 'glosado' : 'recebido')
@@ -1347,7 +1350,68 @@
   }
   const totalResumo = r => (r.por_convenio && r.por_convenio.length ? somaResumo(r.por_convenio) : somaResumo(r.grupos));
 
+  // Resumo por procedimento (CLINICAR, Gustavo 11/12/2026 — modelo relatorios\clinicar\capa_clinicar.py): por convênio,
+  // cada procedimento com atendimentos, valor e valor unitário, a situação/previsão de pagamento do convênio, subtotal do
+  // convênio e total geral. Mesma conta do Painel e de Faturas (r.procedimentos, api/prestador.js acao=resumo).
+  const NOTA_PROC = 'Atendimento = mesmo paciente no mesmo convênio e na mesma data (dois procedimentos no mesmo dia contam separados). Valor unitário = valor certo do procedimento no convênio (SulAmérica PSG: preço do plano). "Valor diferente" = atendimento cujo total não bate com o valor certo, para conferência.';
+  function linhasProc(r){
+    const p = r.procedimentos, ordem = p.ordem || [];
+    const oi = t => { const i = ordem.indexOf(t); return i < 0 ? ordem.length : i; };
+    const por = {};
+    p.linhas.forEach(l => { (por[l.convenio] = por[l.convenio] || []).push(l); });
+    const out = [];
+    let tq = 0, tv = 0;
+    Object.keys(por).sort().forEach(conv => {
+      const ls = por[conv].slice().sort((a, b) => oi(a.tipo) - oi(b.tipo) || (a.diferente ? 1 : 0) - (b.diferente ? 1 : 0) || (a.unitario || 0) - (b.unitario || 0));
+      let q = 0, v = 0;
+      ls.forEach((l, i) => {
+        q += l.qtd; v += l.valor;
+        const nome = l.tipo === 'OUTROS' ? `Outros${l.codigos && l.codigos.length ? ` (${l.codigos.join(', ')})` : ''}` : l.diferente ? `${nomeProc(l.tipo)} – valor diferente (conferir)` : l.variante ? `${l.tipo} – ${l.variante}` : nomeProc(l.tipo);
+        out.push({ tipo: 'linha', primeira: i === 0, n: ls.length, convenio: conv, nome, qtd: l.qtd, valor: l.valor, unitario: l.tipo === 'OUTROS' || l.diferente ? null : l.unitario, diferente: !!l.diferente,
+          sit: i === 0 ? situacaoGrupo(conv, (p.situacao || {})[conv] || { n_pagos: 0, n_aguardando: 0 }) : null });
+      });
+      if (ls.length > 1) out.push({ tipo: 'sub', convenio: conv, qtd: q, valor: v });
+      tq += q; tv += v;
+    });
+    return { linhas: out, qtd: tq, valor: tv };
+  }
+  function htmlFolhaProc(r, medico){
+    const gerado = new Date(r.gerado_em), lp = linhasProc(r);
+    return `
+        <header class="folha-cabeca">
+          <img src="img/logo.svg" alt="Faturas Med" class="folha-logo">
+          <div class="folha-titulo">
+            <h1>Resumo mensal de faturamento</h1>
+            <p><span>Prestador</span><strong>${h(r.prestador.nome)}</strong></p>
+            ${medico ? `<p><span>Executante</span><strong>${h(nomeMedico(medico))}</strong></p>` : ''}
+            <p><span>Mês</span><strong>${h(compNome(r.mes))}</strong></p>
+          </div>
+        </header>
+        ${lp.linhas.length ? `
+        <div class="folha-rolagem">
+        <table class="folha-tabela folha-proc">
+          <thead><tr><th>Convênio</th><th>Procedimento</th><th class="n">Atendimentos</th><th class="n">Valor</th><th class="n">Valor unitário</th><th class="sit-txt">Previsão de pagamento</th></tr></thead>
+          <tbody>${lp.linhas.map(l => l.tipo === 'sub'
+            ? `<tr class="subtotal"><td></td><td>Total ${h(CONVENIO_NOME[l.convenio] || l.convenio)}</td><td class="n">${l.qtd}</td><td class="n">${dinheiro(l.valor)}</td><td></td><td></td></tr>`
+            : `<tr class="${l.primeira ? 'novo-conv' : ''}${l.diferente ? ' proc-dif' : ''}">
+              <td class="conv">${l.primeira ? h(CONVENIO_NOME[l.convenio] || l.convenio) : ''}</td>
+              <td>${h(l.nome)}</td>
+              <td class="n">${l.qtd}</td><td class="n">${dinheiro(l.valor)}</td><td class="n">${l.unitario !== null ? dinheiro(l.unitario) : '—'}</td>
+              <td class="sit-txt ${l.sit ? l.sit.classe : ''}">${l.sit ? l.sit.partes.map(p => `<span>${h(p)}</span>`).join(' · ') : ''}</td>
+            </tr>`).join('')}</tbody>
+          <tfoot><tr><td colspan="2">Total</td><td class="n">${lp.qtd}</td><td class="n">${dinheiro(lp.valor)}</td><td></td><td></td></tr></tfoot>
+        </table>
+        </div>` : `<p class="folha-vazio">Nada faturado nesta competência.</p>`}
+        <div class="folha-total">
+          <span>Total faturado · ${lp.qtd} atendimento${lp.qtd === 1 ? '' : 's'}</span>
+          <strong>${dinheiro(lp.valor)}</strong>
+        </div>
+        <p class="folha-nota">${h(NOTA_PROC)}</p>
+        <footer class="folha-rodape">${h(RODAPE_EMPRESA)}<br>gerado em ${h(CF().quandoBR(gerado))}</footer>`;
+  }
+
   function htmlFolha(r, medico){
+    if (r.procedimentos) return htmlFolhaProc(r, medico);
     const total = totalResumo(r);
     const gerado = new Date(r.gerado_em);
     const valores = g => `<td class="n">${g.guias}</td><td class="n">${dinheiro(g.faturado)}</td><td class="n">${dinheiro(g.recebido)}</td><td class="n">${dinheiro(g.glosado)}</td><td class="n">${dinheiro(g.a_receber)}</td><td class="n">${pct(pctGlosa(g))}</td>`;
@@ -1606,6 +1670,53 @@
     const espaco = precisa => { if (y - precisa < 70) novaPagina(false); };
 
     novaPagina(true);
+    const caberP = (s, f, tam, w) => { s = String(s); if (larg(s, f, tam) <= w) return s; while (s.length > 1 && larg(s + '…', f, tam) > w) s = s.slice(0, -1); return s + '…'; };
+    if (r.procedimentos){
+      // CLINICAR (Gustavo 11/12): Convênio | Procedimento | Atendimentos | Valor | Valor unitário | Previsão de pagamento
+      const lp = linhasProc(r);
+      const pC = M + 8, pP = 190, pQ = 420, pV = 520, pU = 610, pS = 630, pF = W - M - 6;
+      const cab = () => {
+        pagina.drawRectangle({ x: M, y: y - 9, width: W - 2 * M, height: 26, color: CLARO });
+        texto('CONVÊNIO', pC, y, { f: negrito, tam: 7.5, c: CINZA });
+        texto('PROCEDIMENTO', pP, y, { f: negrito, tam: 7.5, c: CINZA });
+        texto('ATENDIMENTOS', pQ, y, { f: negrito, tam: 7.5, c: CINZA, alinhar: 'dir' });
+        texto('VALOR', pV, y, { f: negrito, tam: 7.5, c: CINZA, alinhar: 'dir' });
+        texto('VALOR UNITÁRIO', pU, y, { f: negrito, tam: 7.5, c: CINZA, alinhar: 'dir' });
+        texto('PREVISÃO DE PAGAMENTO', pS, y, { f: negrito, tam: 7.5, c: CINZA });
+        y -= 25;
+      };
+      if (!lp.linhas.length){ texto('Nada faturado nesta competência.', M, y, { c: CINZA }); y -= 24; }
+      else {
+        cab();
+        let convAtual = null;
+        for (const l of lp.linhas){
+          if (y - 18 < 70){ novaPagina(false); cab(); convAtual = null; }
+          if (l.tipo === 'sub'){
+            pagina.drawRectangle({ x: M, y: y - 6, width: W - 2 * M, height: 18, color: FINA });
+            texto(caberP(`Total ${CONVENIO_NOME[l.convenio] || l.convenio}`, negrito, 9, pQ - pP - 70), pP, y, { f: negrito, tam: 9 });
+            texto(String(l.qtd), pQ, y, { f: negrito, tam: 9, alinhar: 'dir' });
+            texto(dinheiro(l.valor), pV, y, { f: negrito, tam: 9, alinhar: 'dir' });
+          } else {
+            if (l.primeira || l.convenio !== convAtual) texto(caberP(CONVENIO_NOME[l.convenio] || l.convenio, negrito, 9, pP - pC - 6), pC, y, { f: negrito, tam: 9 });
+            texto(caberP(l.nome, fonte, 9, pQ - pP - 70), pP, y, { tam: 9, c: l.diferente ? cor('#9A4D0C') : TINTA });
+            texto(String(l.qtd), pQ, y, { tam: 9, alinhar: 'dir' });
+            texto(dinheiro(l.valor), pV, y, { tam: 9, alinhar: 'dir' });
+            texto(l.unitario !== null ? dinheiro(l.unitario) : '—', pU, y, { tam: 9, alinhar: 'dir' });
+            if (l.sit) texto(caberP(l.sit.partes.join(' · '), fonte, 8.5, pF - pS), pS, y, { tam: 8.5, c: l.sit.classe === 'pago' ? VERDE : TINTA });
+            convAtual = l.convenio;
+          }
+          y -= 6; pagina.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.5, color: LINHA }); y -= 13;
+        }
+      }
+      y -= 10;
+      espaco(40);
+      const BRANCO = rgb(1, 1, 1);
+      pagina.drawRectangle({ x: M, y: y - 11, width: W - 2 * M, height: 30, color: TINTA });
+      texto('TOTAL', M + 14, y, { f: negrito, tam: 10.5, c: BRANCO });
+      texto(String(lp.qtd), pQ, y, { f: negrito, tam: 9.5, c: BRANCO, alinhar: 'dir' });
+      texto(dinheiro(lp.valor), pV, y, { f: negrito, tam: 9.5, c: BRANCO, alinhar: 'dir' });
+      y -= 44;
+    } else {
     // Colunas: Convênio | Tipo do lote | Guias | Faturado | Recebido | Glosado | A receber | % glosa | Situação
     const xConv = M + 8, xTipo = 160, xSit = 602, xFim = W - M - 6;
     const COLS = [  // números alinhados à direita
@@ -1684,9 +1795,10 @@
       }
       y -= 12;
     }
+    }
     espaco(30);
     // nota em até duas linhas
-    const palavras = NOTA_RESUMO.split(' '); let lin = '';
+    const palavras = (r.procedimentos ? NOTA_PROC : NOTA_RESUMO).split(' '); let lin = '';
     for (const w of palavras){
       if (larg(lin + ' ' + w, fonte, 7.5) > W - 2 * M - 10){ texto(lin, M, y, { tam: 7.5, c: CINZA }); y -= 10; lin = w; }
       else lin = lin ? lin + ' ' + w : w;

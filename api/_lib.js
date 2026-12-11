@@ -68,7 +68,10 @@ const PERSONALIZACAO = {
 // códigos, para ensinar depois). Cada parte é conferida com o valor certo do seu tipo.
 const PROCEDIMENTOS_GUIA = {
   CLINICAR: {
-    ordem: ['PFR', 'PLESTIS', 'PSG', 'CPAP', 'OUTROS'],
+    ordem: ['PFR', 'PICO DE FLUXO', 'PLESTIS', 'PSG', 'CPAP', 'OUTROS'],
+    // Pico de fluxo (Gustavo 11/12: Marco Aurelio 20/10, Unimed Macaé, autorizados só 40105067 + 41401514 = R$ 26,55): parte de
+    // PFR só com esses códigos (sem 40105075/40105032/64601226 nem PLESTIS) é outro procedimento, não PFR incompleto.
+    subtipos: [['PICO DE FLUXO', 'PFR', ['40105067', '41401514']]],
     regras: [
       ['PLESTIS', ['40105016', '40105024', '40105040', '40105083', '40105091']],
       ['PFR', ['40105032', '40105067', '40105075', '41401514', '64601226']],
@@ -125,7 +128,14 @@ function partirAtendimento(regra, itens, convenio){
   const usadas = partes.filter(p => p.itens.length);
   if (!usadas.length) return [{ tipo: 'OUTROS', itens }];
   usadas[0].itens.push(...soltos);
-  return usadas.map(p => ({ tipo: tipoProcedimentoGuia(regra, p.itens.map(i => i.codigo)), itens: p.itens }));
+  return usadas.map(p => {
+    let tipo = tipoProcedimentoGuia(regra, p.itens.map(i => i.codigo));
+    for (const [sub, de, cods] of r.subtipos || []){
+      const daClasse = p.itens.map(i => soDigitos(i.codigo)).filter(c => classe0(c) === de);
+      if (tipo === de && daClasse.length && daClasse.every(c => cods.includes(c))) tipo = sub;
+    }
+    return { tipo, itens: p.itens };
+  });
 }
 // Classifica ATENDIMENTOS: ats = [{ id?, competencia, convenio, operadora, paciente, data, itens: [{ codigo, valor, ref? }] }].
 // Cada atendimento vira 1+ partes (partirAtendimento). Em cada parte: proc_conv (Unimed por operadora: Macaé/Inter/Nacional

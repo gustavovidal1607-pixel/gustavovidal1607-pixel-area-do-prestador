@@ -284,7 +284,48 @@ module.exports = L.rota(async (req, res) => {
          FROM producao WHERE prestador_id = $1 AND competencia = $2 AND ($3::text[] IS NULL OR tipo = ANY($3::text[]))
         GROUP BY COALESCE(medico, '') ORDER BY COALESCE(medico, '') = '', 1`,
       [prestadorId, mes, soTipos]) : [];
-    return L.responder(res, 200, { prestador, mes, grupos, por_convenio, por_medico, gerado_em: new Date().toISOString(), ...infoMedico });
+    // CLINICAR (opção painelProcedimentos — Gustavo 11/12/2026): o Resumo mensal sai por PROCEDIMENTO (mesma conta do
+    // Painel e de Faturas: L.resumirAtendimentos), com a situação/previsão de pagamento de cada convênio
+    // (Unimed por operadora, como na tabela de procedimentos).
+    const regraProc = L.opcoesPrestador(prestador.nome).painelProcedimentos;
+    let procedimentos;
+    if (regraProc){
+      const ats = await db.query(
+        `SELECT competencia, convenio, max(operadora) AS operadora, COALESCE(carteirinha, '') AS carteirinha,
+                upper(trim(COALESCE(paciente, ''))) AS paciente, min(to_char(data, 'YYYY-MM-DD')) AS data,
+                json_agg(json_build_object('codigo', codigo, 'valor', faturado)) AS itens
+           FROM producao WHERE prestador_id = $1 AND competencia = $2 AND ($3::text IS NULL OR ($3 = '-' AND medico IS NULL) OR medico = $3)
+          GROUP BY competencia, convenio, COALESCE(carteirinha, ''), upper(trim(COALESCE(paciente, ''))),
+                   COALESCE(to_char(data, 'YYYY-MM-DD'), 'guia-' || COALESCE(guia, 'linha-' || id))`,
+        [prestadorId, mes, medico]
+      );
+      const sits = await db.query(
+        `SELECT convenio, upper(COALESCE(operadora, '')) AS operadora,
+                count(*) FILTER (WHERE situacao <> 'aguardando')::int AS n_pagos,
+                count(*) FILTER (WHERE situacao = 'aguardando')::int AS n_aguardando,
+                bool_and(situacao = 'glosado') AS tudo_glosado,
+                to_char(min(data_pagamento) FILTER (WHERE situacao <> 'aguardando'), 'YYYY-MM-DD') AS pago_de,
+                to_char(max(data_pagamento) FILTER (WHERE situacao <> 'aguardando'), 'YYYY-MM-DD') AS data_pagamento,
+                to_char(max(COALESCE((SELECT d.previsao_pagamento FROM documentos d
+                   WHERE d.prestador_id = producao.prestador_id AND d.categoria = 'protocolo' AND d.excluido_em IS NULL
+                     AND d.numero = producao.lote AND d.previsao_pagamento IS NOT NULL ORDER BY d.id DESC LIMIT 1),
+                   previsao_pagamento)) FILTER (WHERE situacao = 'aguardando'), 'YYYY-MM-DD') AS previsao
+           FROM producao WHERE prestador_id = $1 AND competencia = $2 AND ($3::text IS NULL OR ($3 = '-' AND medico IS NULL) OR medico = $3)
+          GROUP BY convenio, upper(COALESCE(operadora, ''))`,
+        [prestadorId, mes, medico]
+      );
+      const situacao = {};
+      for (const s of sits){
+        const k = /^UNIMED/.test(s.convenio) && s.operadora ? s.operadora : s.convenio;
+        const x = situacao[k] || (situacao[k] = { n_pagos: 0, n_aguardando: 0, tudo_glosado: true, pago_de: null, data_pagamento: null, previsao: null });
+        x.n_pagos += s.n_pagos; x.n_aguardando += s.n_aguardando; x.tudo_glosado = x.tudo_glosado && !!s.tudo_glosado;
+        if (s.pago_de && (!x.pago_de || s.pago_de < x.pago_de)) x.pago_de = s.pago_de;
+        if (s.data_pagamento && (!x.data_pagamento || s.data_pagamento > x.data_pagamento)) x.data_pagamento = s.data_pagamento;
+        if (s.previsao && (!x.previsao || s.previsao > x.previsao)) x.previsao = s.previsao;
+      }
+      procedimentos = { ordem: L.PROCEDIMENTOS_GUIA[regraProc].ordem, linhas: L.resumirAtendimentos(regraProc, ats).linhas, situacao };
+    }
+    return L.responder(res, 200, { prestador, mes, grupos, por_convenio, por_medico, procedimentos, gerado_em: new Date().toISOString(), ...infoMedico });
   }
 
   return L.responder(res, 400, { erro: 'Ação desconhecida.' });
