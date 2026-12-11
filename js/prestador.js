@@ -161,12 +161,14 @@
     if (sp === 'acatada') etapas.push({ r: 'Acatado', t: 'glosa aceita, sem recurso' });
     if (sp === 'analise') etapas.push({ r: 'Em análise', t: 'para recurso' });
     if (recurso && (l.recurso_data || l.recurso_protocolo)) etapas.push({ r: 'Recursado', t: `${l.recurso_data ? dataBR(l.recurso_data) : ''}${l.recurso_protocolo ? ` · protocolo ${l.recurso_protocolo}` : ''}`.trim() });
-    if (l.justificativa) etapas.push({ r: sp === 'acatada' ? 'Por que foi acatado' : recurso ? 'Recurso' : 'Justificativa', t: l.justificativa });
+    // recursoResumido (CLAUDIA LEMOS, Gustavo 11/12): do recurso só a data e o status da resposta (sem o texto enviado nem o da operadora)
+    const resumido = OPC().recursoResumido && recurso;
+    if (l.justificativa && !resumido) etapas.push({ r: sp === 'acatada' ? 'Por que foi acatado' : recurso ? 'Recurso' : 'Justificativa', t: l.justificativa });
     if (l.observacao && (!OPC().semObservacao || statusDaLinha(l) === 'acatada')) etapas.push({ r: recurso && !l.justificativa ? 'Recurso' : 'Observação', t: l.observacao });
     if (sp === 'recursado') etapas.push({ r: 'Resposta', t: 'aguardando o convênio' });
     if (sp === 'rec_recebido') etapas.push({ r: 'Recurso recebido', t: `${dinheiro(l.recebido)}${em(l.data_pagamento)}`, c: 'pos' });
     if (sp === 'rec_negado') etapas.push({ r: 'Recurso negado', t: em(l.data_pagamento).trim(), c: 'neg' });
-    if (l.resposta_operadora) etapas.push({ r: 'Resposta do convênio', t: l.resposta_operadora, c: 'motivo' });
+    if (l.resposta_operadora && !resumido) etapas.push({ r: 'Resposta do convênio', t: l.resposta_operadora, c: 'motivo' });
     return etapas;
   }
   // Linha logo abaixo da guia, na largura toda da tabela, texto corrido (statusPlanilha — Gustavo 09/12; 11/12 também nas
