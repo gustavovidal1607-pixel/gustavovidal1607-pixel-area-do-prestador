@@ -203,6 +203,19 @@ function resumirAtendimentos(regra, ats){
     return null;
   };
   const porTipo = lista => { const o = {}; lista.forEach(e => (o[e.tipo] = o[e.tipo] || []).push(e)); return o; };
+  // Gustavo 11/12/2026: a parte que não fecha com o preço certo mas foi PAGA INTEIRA (cada código recebido = faturado, sem
+  // glosa) está certa — é a composição que o convênio autorizou e pagou (ex.: Marcos Sidnei 03/09, PLESTIS sem a oximetria,
+  // 710,17; Sara 03/09 Bradesco, pico de fluxo x2, 137,94). Vira a variante "conforme autorizado e pago", não "valor diferente".
+  const num = v => (v === null || v === undefined || v === '') ? null : Number(v);
+  const pagoInteiro = p => p.itens.length > 0 && p.itens.every(i => {
+    const rec = num(i.recebido !== undefined ? i.recebido : i.ref && i.ref.recebido);
+    const glo = num(i.glosado !== undefined ? i.glosado : i.ref && i.ref.glosado);
+    return rec !== null && Math.abs(rec - i.valor) <= 0.05 && !(glo > 0.05);
+  });
+  const PAGO = 'conforme autorizado e pago';
+  const naoFecha = (p, unit) => pagoInteiro(p)
+    ? [{ tipo: p.proc_tipo, variante: PAGO, unit: p.valor, qtd: 1, valor: p.valor }]
+    : [{ tipo: p.proc_tipo, variante: null, unit, qtd: 1, valor: p.valor, dif: true }];
   // 1) partes
   const porAt = [];
   for (const a of ats){
@@ -230,7 +243,7 @@ function resumirAtendimentos(regra, ats){
       const tab = porTipo(lista);
       const u = fechar(p, tab);
       const certos = tab[p.proc_tipo];
-      p.unidades = u || [{ tipo: p.proc_tipo, variante: null, unit: certos.length === 1 ? certos[0].preco : null, qtd: 1, valor: p.valor, dif: true }];
+      p.unidades = u || naoFecha(p, certos.length === 1 ? certos[0].preco : null);
       continue;
     }
     const k = `${p.competencia}|${p.proc_conv}`;
@@ -249,7 +262,7 @@ function resumirAtendimentos(regra, ats){
       g.filter(p => Math.round(p.valor * 10) / 10 === moda).forEach(p => exatos.set(p.valor, (exatos.get(p.valor) || 0) + 1));
       modas[t] = [{ tipo: t, preco: [...exatos.entries()].sort((x, y) => y[1] - x[1] || x[0] - y[0])[0][0] }];
     }
-    for (const p of ps) p.unidades = fechar(p, modas) || [{ tipo: p.proc_tipo, variante: null, unit: modas[p.proc_tipo][0].preco, qtd: 1, valor: p.valor, dif: true }];
+    for (const p of ps) p.unidades = fechar(p, modas) || naoFecha(p, modas[p.proc_tipo][0].preco);
   }
   // 3) resumo
   const chave = u => `${u.tipo}|${u.variante || ''}|${u.dif ? 'dif' : ''}`;

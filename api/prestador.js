@@ -91,7 +91,7 @@ module.exports = L.rota(async (req, res) => {
       const ats = await db.query(
         `SELECT competencia, convenio, max(operadora) AS operadora, COALESCE(carteirinha, '') AS carteirinha,
                 upper(trim(COALESCE(paciente, ''))) AS paciente, min(to_char(data, 'YYYY-MM-DD')) AS data,
-                json_agg(json_build_object('codigo', codigo, 'valor', faturado)) AS itens
+                json_agg(json_build_object('codigo', codigo, 'valor', faturado, 'recebido', recebido, 'glosado', glosado)) AS itens
            FROM producao WHERE prestador_id = $1 AND ($2::text IS NULL OR ($2 = '-' AND medico IS NULL) OR medico = $2)
           GROUP BY competencia, convenio, COALESCE(carteirinha, ''), upper(trim(COALESCE(paciente, ''))),
                    COALESCE(to_char(data, 'YYYY-MM-DD'), 'guia-' || COALESCE(guia, 'linha-' || id))`,
@@ -297,7 +297,7 @@ module.exports = L.rota(async (req, res) => {
       const ats = await db.query(
         `SELECT competencia, convenio, max(operadora) AS operadora, COALESCE(carteirinha, '') AS carteirinha,
                 upper(trim(COALESCE(paciente, ''))) AS paciente, min(to_char(data, 'YYYY-MM-DD')) AS data,
-                json_agg(json_build_object('codigo', codigo, 'valor', faturado, 'situacao', situacao, 'data_pagamento', to_char(data_pagamento, 'YYYY-MM-DD'),
+                json_agg(json_build_object('codigo', codigo, 'valor', faturado, 'recebido', recebido, 'glosado', glosado, 'situacao', situacao, 'data_pagamento', to_char(data_pagamento, 'YYYY-MM-DD'),
                   'previsao', to_char(COALESCE((SELECT d.previsao_pagamento FROM documentos d WHERE d.prestador_id = producao.prestador_id AND d.categoria = 'protocolo'
                      AND d.excluido_em IS NULL AND d.numero = producao.lote AND d.previsao_pagamento IS NOT NULL ORDER BY d.id DESC LIMIT 1), previsao_pagamento), 'YYYY-MM-DD'))) AS itens
            FROM producao WHERE prestador_id = $1 AND competencia = $2 AND ($3::text IS NULL OR ($3 = '-' AND medico IS NULL) OR medico = $3)
