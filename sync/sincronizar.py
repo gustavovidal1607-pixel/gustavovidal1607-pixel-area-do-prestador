@@ -354,6 +354,10 @@ PLANILHA_MANDA_CONVENIO_PRESTADOR = {("PETROBRAS", "OXIGENIO"), ("CASSI", "OXIGE
 # Gustavo 09/12/2026: na Amil da OXIGENIO a DATA LOTE dia 01 é a data REAL do envio (protocolos 6033444255 e
 # 6033630409 enviados em 01/12/2026, capas em Z:\FATURAMENTO\AMIL), não marcador de mês: entra na regra do 5º dia útil.
 DIA_01_REAL_CONVENIO_PRESTADOR = {("AMIL", "OXIGENIO"), ("AMIL", "MARCELO SOARES NEVES")}  # Marcelo: Gustavo 09/12
+# Willian 12/12/2026: na Amil a competência depende da PREVISÃO DE PAGAMENTO do protocolo: fechou no mês e a previsão é
+# o mês seguinte = competência ANTERIOR ao envio; previsão dois meses depois (a operadora já mudou) = mês do envio.
+# Particularidade POR PRESTADOR (só quem o Willian disser); linha sem previsão segue a regra geral. (convênio, prestador)
+PREVISAO_MANDA_CONVENIO_PRESTADOR = {("AMIL", "FELIPE CURVELO")}
 PLANILHA_MANDA = False   # Willian 23/11 tarde: competência pela regra da pausa / 5º dia útil (Unimed = mês de envio); COMP só quando não há data
 
 
@@ -377,6 +381,16 @@ def aplicar_competencias(linhas, convenio="", planilha_antes=False, planilha_sem
     return detalhe
 
 
+def competencia_pela_previsao(linhas):
+    """Willian 12/12: previsão até o mês seguinte ao envio = competência anterior ao envio; depois disso = mês do envio."""
+    for l in linhas:
+        d, p = como_data(l.get("data_lote")), como_data(l.get("previsao_pagamento"))
+        if not d or not p:
+            continue
+        meses = (p.year - d.year) * 12 + p.month - d.month
+        l["comp"] = "%04d-%02d" % (mes_anterior(d.year, d.month) if meses <= 1 else (d.year, d.month))
+
+
 def _competencias_pela_data(linhas, convenio="", dia01_real=False):
     if sem_acento(convenio).startswith(("UNIMED", "PETROBRAS")):   # Willian 23/11: Petrobrás igual à Unimed (mês de envio)
         por_mes = {}
@@ -386,17 +400,6 @@ def _competencias_pela_data(linhas, convenio="", dia01_real=False):
             if d:
                 por_mes.setdefault(l["comp"], set()).add(d)
         return [{"mes": m, "motivo": "Unimed/Petrobrás: competência = mês de envio",
-                 "grupos": [(sorted(x.isoformat() for x in ds), m)]} for m, ds in sorted(por_mes.items())]
-    if sem_acento(convenio).startswith("AMIL"):   # Willian 12/12: lote Amil enviado no mês = competência ANTERIOR (sempre)
-        por_mes = {}
-        for l in linhas:
-            d = como_data(l.get("data_lote"))
-            if d and not (DIA_01_E_MARCADOR and d.day == 1 and not dia01_real):
-                l["comp"] = "%04d-%02d" % mes_anterior(d.year, d.month)
-                por_mes.setdefault(l["comp"], set()).add(d)
-            else:
-                l["comp"] = l["comp_planilha"]
-        return [{"mes": m, "motivo": "Amil: competência = mês anterior ao envio",
                  "grupos": [(sorted(x.isoformat() for x in ds), m)]} for m, ds in sorted(por_mes.items())]
     datas = {}
     for l in linhas:
@@ -732,6 +735,8 @@ def ler_planilha(caminho, convenio, medico_pasta=None):
                                            planilha_sempre=any(n in sem_acento(caminho).upper() for n in PLANILHA_MANDA_PRESTADORES)
                                            or (conv_sa, pasta_prest) in PLANILHA_MANDA_CONVENIO_PRESTADOR,
                                            dia01_real=(conv_sa, pasta_prest) in DIA_01_REAL_CONVENIO_PRESTADOR)
+            if (conv_sa, pasta_prest) in PREVISAO_MANDA_CONVENIO_PRESTADOR:
+                competencia_pela_previsao(linhas)
             return linhas, avisos, aba, detalhe, lancamentos
         finally:
             wb.close()
