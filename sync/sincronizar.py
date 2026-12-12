@@ -387,6 +387,17 @@ def _competencias_pela_data(linhas, convenio="", dia01_real=False):
                 por_mes.setdefault(l["comp"], set()).add(d)
         return [{"mes": m, "motivo": "Unimed/Petrobrás: competência = mês de envio",
                  "grupos": [(sorted(x.isoformat() for x in ds), m)]} for m, ds in sorted(por_mes.items())]
+    if sem_acento(convenio).startswith("AMIL"):   # Willian 12/12: lote Amil enviado no mês = competência ANTERIOR (sempre)
+        por_mes = {}
+        for l in linhas:
+            d = como_data(l.get("data_lote"))
+            if d and not (DIA_01_E_MARCADOR and d.day == 1 and not dia01_real):
+                l["comp"] = "%04d-%02d" % mes_anterior(d.year, d.month)
+                por_mes.setdefault(l["comp"], set()).add(d)
+            else:
+                l["comp"] = l["comp_planilha"]
+        return [{"mes": m, "motivo": "Amil: competência = mês anterior ao envio",
+                 "grupos": [(sorted(x.isoformat() for x in ds), m)]} for m, ds in sorted(por_mes.items())]
     datas = {}
     for l in linhas:
         d = como_data(l.get("data_lote"))
