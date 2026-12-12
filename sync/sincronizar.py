@@ -356,8 +356,10 @@ PLANILHA_MANDA_CONVENIO_PRESTADOR = {("PETROBRAS", "OXIGENIO"), ("CASSI", "OXIGE
 DIA_01_REAL_CONVENIO_PRESTADOR = {("AMIL", "OXIGENIO"), ("AMIL", "MARCELO SOARES NEVES")}  # Marcelo: Gustavo 09/12
 # Willian 12/12/2026: na Amil a competência depende da PREVISÃO DE PAGAMENTO do protocolo: fechou no mês e a previsão é
 # o mês seguinte = competência ANTERIOR ao envio; previsão dois meses depois (a operadora já mudou) = mês do envio.
-# Particularidade POR PRESTADOR (só quem o Willian disser); linha sem previsão segue a regra geral. (convênio, prestador)
+# Vale para TODOS os prestadores da Amil (Willian 12/12, depois do Felipe). Lote antigo sem previsão na planilha: usa o
+# mês em que a Amil PAGOU; sem previsão e sem pagamento: regra geral. (convênio, prestador) ou só o convênio.
 PREVISAO_MANDA_CONVENIO_PRESTADOR = {("AMIL", "FELIPE CURVELO")}
+PREVISAO_MANDA_CONVENIOS = {"AMIL"}
 PLANILHA_MANDA = False   # Willian 23/11 tarde: competência pela regra da pausa / 5º dia útil (Unimed = mês de envio); COMP só quando não há data
 
 
@@ -382,9 +384,19 @@ def aplicar_competencias(linhas, convenio="", planilha_antes=False, planilha_sem
 
 
 def competencia_pela_previsao(linhas):
-    """Willian 12/12: previsão até o mês seguinte ao envio = competência anterior ao envio; depois disso = mês do envio."""
+    """Willian 12/12: previsão até o mês seguinte ao envio = competência anterior ao envio; depois disso = mês do envio.
+    Sem previsão: o mês do pagamento. Mesmo lote = mesma competência."""
+    prev, pag = {}, {}
     for l in linhas:
-        d, p = como_data(l.get("data_lote")), como_data(l.get("previsao_pagamento"))
+        k = (str(l.get("lote")), str(l.get("data_lote")))
+        for campo, mapa in (("previsao_pagamento", prev), ("data_pagamento", pag)):
+            x = como_data(l.get(campo))
+            if x and (k not in mapa or x < mapa[k]):
+                mapa[k] = x
+    ref = {**pag, **prev}   # previsão manda; sem ela, o 1º pagamento do lote
+    for l in linhas:
+        d = como_data(l.get("data_lote"))
+        p = ref.get((str(l.get("lote")), str(l.get("data_lote"))))
         if not d or not p:
             continue
         meses = (p.year - d.year) * 12 + p.month - d.month
@@ -735,7 +747,7 @@ def ler_planilha(caminho, convenio, medico_pasta=None):
                                            planilha_sempre=any(n in sem_acento(caminho).upper() for n in PLANILHA_MANDA_PRESTADORES)
                                            or (conv_sa, pasta_prest) in PLANILHA_MANDA_CONVENIO_PRESTADOR,
                                            dia01_real=(conv_sa, pasta_prest) in DIA_01_REAL_CONVENIO_PRESTADOR)
-            if (conv_sa, pasta_prest) in PREVISAO_MANDA_CONVENIO_PRESTADOR:
+            if (conv_sa, pasta_prest) in PREVISAO_MANDA_CONVENIO_PRESTADOR or conv_sa.upper() in PREVISAO_MANDA_CONVENIOS:
                 competencia_pela_previsao(linhas)
             return linhas, avisos, aba, detalhe, lancamentos
         finally:
