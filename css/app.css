@@ -884,3 +884,14 @@ body.com-resumo{overflow:hidden;}
   .lc-obs{margin:8px 0 0; font-size:12.5px; color:var(--cinza);}
   .lotes-equipe{padding:12px; border-radius:0;}
 }
+
+/* ------------------------------------------------------------------ instalar como aplicativo */
+.login-instalar{
+  position:relative; z-index:1; animation:entra .6s ease both;
+  border:1px solid rgba(255,255,255,.55); background:rgba(255,255,255,.12); color:#fff;
+  border-radius:999px; padding:9px 18px; min-height:40px; cursor:pointer; font:600 13.5px var(--fonte-titulo);
+  backdrop-filter:blur(4px);
+}
+.login-instalar:hover{background:rgba(255,255,255,.22);}
+.passos-instalar{margin:0; padding-left:20px; display:flex; flex-direction:column; gap:8px; font-size:14.5px; color:var(--tinta);}
+@media (max-width:720px){ .topo-instalar{display:none;} }
