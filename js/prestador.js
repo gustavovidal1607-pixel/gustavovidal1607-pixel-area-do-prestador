@@ -1370,6 +1370,15 @@
     return out;
   }
   const totalResumo = r => (r.por_convenio && r.por_convenio.length ? somaResumo(r.por_convenio) : somaResumo(r.grupos));
+  // Opção blocosPF (Willian 16/12, HS ENDOSCOPIA): o Resumo sai em DOIS blocos, cada um com o seu total — a clínica
+  // (convênios sem " PF") e o Humberto PF (convênios terminados em " PF") —, sem somar tudo num total só.
+  function blocosResumo(r){
+    if (!OPC().blocosPF) return null;
+    const pf = c => / PF$/.test(String(c || ''));
+    const sub = f => ({ ...r, grupos: r.grupos.filter(g => f(g.convenio)), por_convenio: (r.por_convenio || []).filter(c => f(c.convenio)), por_medico: [] });
+    return [{ titulo: OPC().blocosPF.clinica || 'Clínica', r: sub(c => !pf(c)) }, { titulo: OPC().blocosPF.pf || 'Pessoa física', r: sub(pf) }]
+      .filter(b => b.r.grupos.length);
+  }
 
   // Resumo por procedimento (CLINICAR, Gustavo 11/12/2026 — modelo relatorios\clinicar\capa_clinicar.py): por convênio,
   // cada procedimento com atendimentos, valor e valor unitário, a situação/previsão de pagamento do convênio, subtotal do
@@ -1436,16 +1445,8 @@
     const gerado = new Date(r.gerado_em);
     const valores = g => `<td class="n">${g.guias}</td><td class="n">${dinheiro(g.faturado)}</td><td class="n">${dinheiro(g.recebido)}</td><td class="n">${dinheiro(g.glosado)}</td><td class="n">${dinheiro(g.a_receber)}</td><td class="n">${pct(pctGlosa(g))}</td>`;
     const cabValores = '<th class="n">Guias</th><th class="n">Faturado</th><th class="n">Recebido</th><th class="n">Glosado</th><th class="n">A receber</th><th class="n">% glosa</th>';
-    return `
-        <header class="folha-cabeca">
-          <img src="img/logo.svg" alt="Faturas Med" class="folha-logo">
-          <div class="folha-titulo">
-            <h1>Resumo mensal de faturamento</h1>
-            <p><span>Prestador</span><strong>${h(r.prestador.nome)}</strong></p>
-            ${medico ? `<p><span>Executante</span><strong>${h(nomeMedico(medico))}</strong></p>` : ''}
-            <p><span>Mês</span><strong>${h(compNome(r.mes))}</strong></p>
-          </div>
-        </header>
+    const corpoFolha = (r, titulo) => { const total = totalResumo(r); return `
+        ${titulo ? `<section class="folha-conv"><h2>${h(titulo)}</h2></section>` : ''}
         ${r.grupos.length ? `
         <div class="folha-rolagem">
         <table class="folha-tabela">
@@ -1475,6 +1476,18 @@
           <span>Total faturado · ${total.guias} guia${total.guias === 1 ? '' : 's'}</span>
           <strong>${dinheiro(total.faturado)}</strong>
         </div>
+`; };
+    return `
+        <header class="folha-cabeca">
+          <img src="img/logo.svg" alt="Faturas Med" class="folha-logo">
+          <div class="folha-titulo">
+            <h1>Resumo mensal de faturamento</h1>
+            <p><span>Prestador</span><strong>${h(r.prestador.nome)}</strong></p>
+            ${medico ? `<p><span>Executante</span><strong>${h(nomeMedico(medico))}</strong></p>` : ''}
+            <p><span>Mês</span><strong>${h(compNome(r.mes))}</strong></p>
+          </div>
+        </header>
+        ${(blocosResumo(r) || [{ titulo: null, r }]).map(bl => corpoFolha(bl.r, bl.titulo)).join('')}
         <p class="folha-nota">${h(NOTA_RESUMO)}</p>
         <footer class="folha-rodape">${h(RODAPE_EMPRESA)}<br>gerado em ${h(CF().quandoBR(gerado))}</footer>`;
   }
@@ -1763,6 +1776,14 @@
     const valoresLinha = (g, opc) => COLS.forEach(c => texto(c.v(g), c.x, y, { tam: 9, alinhar: 'dir', ...opc }));
     // corta o texto para caber até a largura (nomes longos de médico/convênio)
     const caber = (s, f, tam, w) => { s = String(s); if (larg(s, f, tam) <= w) return s; while (s.length > 1 && larg(s + '…', f, tam) > w) s = s.slice(0, -1); return s + '…'; };
+    const desenharBloco = (r, titulo) => {
+      if (titulo){   // blocosPF (Willian 16/12): título do bloco
+        espaco(22 + 34 + 19 * 3);
+        pagina.drawRectangle({ x: M, y: y - 16, width: W - 2 * M, height: 22, color: CLARO });
+        pagina.drawRectangle({ x: M, y: y - 16, width: 4, height: 22, color: AZUL });
+        texto(String(titulo).toUpperCase(), M + 12, y - 9, { f: negrito, tam: 11 });
+        y -= 40;
+      }
     if (!r.grupos.length){ texto('Nada faturado nesta competência.', M, y, { c: CINZA }); y -= 24; }
     else {
       cabecalhoTabela();
@@ -1820,6 +1841,8 @@
       }
       y -= 12;
     }
+    };
+    for (const bl of (blocosResumo(r) || [{ titulo: null, r }])) desenharBloco(bl.r, bl.titulo);
     }
     espaco(30);
     // nota em até duas linhas
