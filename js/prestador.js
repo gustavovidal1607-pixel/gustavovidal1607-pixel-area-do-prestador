@@ -1365,7 +1365,7 @@
     const out = [];
     agruparResumo(r.grupos).forEach(([conv, gs]) => {
       gs.forEach((g, i) => out.push({ tipo: 'grupo', primeira: i === 0, g }));
-      if (gs.length > 1) out.push({ tipo: 'sub', g: { convenio: conv, ...(sub[conv] || somaResumo(gs)) } });
+      // Willian 15/12: sem a linha de Subtotal do convênio (tela e PDF, todos os prestadores)
     });
     return out;
   }
