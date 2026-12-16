@@ -1461,7 +1461,7 @@
           <tfoot><tr><td colspan="2">Total</td>${valores(total)}<td></td></tr></tfoot>
         </table>
         </div>` : `<p class="folha-vazio">Nada faturado nesta competência.</p>`}
-        ${r.por_medico && r.por_medico.length > 1 ? `
+        ${!OPC().semPorExecutante && r.por_medico && r.por_medico.length > 1 ? `
         <section class="folha-conv">
           <h2>Por executante</h2>
           <div class="folha-rolagem">

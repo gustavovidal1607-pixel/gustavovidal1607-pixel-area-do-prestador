@@ -46,6 +46,7 @@ const ABAS_EXCLUSIVAS = { 'PATHOLOGY': ['lotes'] };
 //   recursoResumido    Faturas: do recurso só a data e o status da resposta (sem justificativa enviada nem texto da operadora)
 //   semObservacao      Faturas: a OBSERVAÇÃO da planilha só aparece nas guias ACATADAS (Gustavo 11/12)
 //   filtroRecursadas   Faturas: filtros Todas/Pagas/Glosadas/Recursadas/Aguardando; Glosadas = glosa sem recurso (glosado/parcial/em análise); Recursadas = recursado + recurso recebido/negado
+//   semPorExecutante   Resumo: não mostra o bloco "Por executante" (Willian 16/12, RAFAEL PEÇANHA)
 //   filtroAcatadas     Faturas: filtro "Acatadas" e as situações pelo selo da linha (Glosadas não inclui as acatadas)
 // Gustavo 10/12/2026: pacote "honorários" do MARCELO RAPOSO, que vale também para NILTON e FERNANDO DE SIQUEIRA:
 // cartões por tipo em Faturas, blocos abertos, ACATADO cinza + filtro, Painel e Resumo só de honorários (GIH).
@@ -61,6 +62,7 @@ const PERSONALIZACAO = {
   'CLAUDIA LEMOS': { statusPlanilha: true, filtroRecursadas: true, semObservacao: true, recursoResumido: true, painelClicavel: true },   // Willian 15/12: cartões do Painel abrem Faturas filtrada;   // Gustavo 11/12: STATUS da planilha (recurso feito aparece como Recursado; recebido/negado também) e filtro "Recursadas" no lugar de "Glosadas"
   'OXIGENIO': { lotesTabela: true, statusPlanilha: true },   // Gustavo 09/12: lote = uma linha clicável; STATUS da planilha manda
   'FACIAL CARE': { lotesTabela: true, statusPlanilha: true },   // Gustavo 09/12: mesma visualização da OXIGENIO
+  'RAFAEL PEÇANHA': { semPorExecutante: true },   // Willian 16/12: só ele atende, sem o bloco "Por executante" no Resumo
 };
 // Procedimentos por ATENDIMENTO (opção painelProcedimentos — Gustavo 11/12/2026, CLINICAR). Atendimento = mesmo convênio +
 // paciente (carteirinha + nome) + data: as guias do mesmo paciente no mesmo dia juntam os códigos (NÃO por guia).
