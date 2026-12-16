@@ -58,7 +58,7 @@ const PERSONALIZACAO = {
   // GIH/honorário (só consulta e SADT): Painel e Resumo ficariam vazios. Ligar quando houver honorário (10/12).
   'FERNANDO DE SIQUEIRA': { ...PACOTE_HONORARIOS, painelTipos: undefined },   // Gustavo 10/12 (Fernando Siqueira Baptista)
   'CLINICAR': { painelProcedimentos: 'CLINICAR' },   // Gustavo 11/12: Painel por convênio e procedimento (mesma regra do resumo mensal)
-  'CLAUDIA LEMOS': { statusPlanilha: true, filtroRecursadas: true, semObservacao: true, recursoResumido: true },   // Gustavo 11/12: STATUS da planilha (recurso feito aparece como Recursado; recebido/negado também) e filtro "Recursadas" no lugar de "Glosadas"
+  'CLAUDIA LEMOS': { statusPlanilha: true, filtroRecursadas: true, semObservacao: true, recursoResumido: true, painelClicavel: true },   // Willian 15/12: cartões do Painel abrem Faturas filtrada;   // Gustavo 11/12: STATUS da planilha (recurso feito aparece como Recursado; recebido/negado também) e filtro "Recursadas" no lugar de "Glosadas"
   'OXIGENIO': { lotesTabela: true, statusPlanilha: true },   // Gustavo 09/12: lote = uma linha clicável; STATUS da planilha manda
   'FACIAL CARE': { lotesTabela: true, statusPlanilha: true },   // Gustavo 09/12: mesma visualização da OXIGENIO
 };

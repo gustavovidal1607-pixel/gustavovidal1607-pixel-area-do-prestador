@@ -355,11 +355,11 @@
     caixa.innerHTML = `
       ${cabecalho('Painel', `${soTipos ? h(soTipos.map(tipoNome).join(', ')) + ' · ' : ''}${h(compNome(P.comp))}${P.convenio ? ' · ' + h(P.convenio) : ''}${P.medico ? ' · ' + h(nomeMedico(P.medico)) : ''}. ${atualizado}`, filtros())}
       <div class="cartoes">
-        ${cartao('Faturado', dinheiro(t.faturado), `${t.guias} guia${t.guias === 1 ? '' : 's'}`, 'faturado')}
-        ${cartao('Recebido', dinheiro(t.recebido), t.faturado ? `${pct(t.recebido / t.faturado * 100)} do faturado` : '', 'recebido')}
-        ${cartao('Glosado', dinheiro(t.glosado), '', 'glosado')}
-        ${cartao('A receber', dinheiro(t.a_receber), 'faturado e ainda não pago', 'areceber')}
-        ${cartao('% de glosa', pct(t.pct_glosa), 'glosado ÷ faturado', 'pctglosa')}
+        ${cartaoPainel('', cartao('Faturado', dinheiro(t.faturado), `${t.guias} guia${t.guias === 1 ? '' : 's'}`, 'faturado'), 'Ver todas as guias em Faturas')}
+        ${cartaoPainel('pago', cartao('Recebido', dinheiro(t.recebido), t.faturado ? `${pct(t.recebido / t.faturado * 100)} do faturado` : '', 'recebido'), 'Ver as guias recebidas em Faturas')}
+        ${cartaoPainel('glosado', cartao('Glosado', dinheiro(t.glosado), '', 'glosado'), 'Ver as guias glosadas em Faturas')}
+        ${cartaoPainel('aguardando', cartao('A receber', dinheiro(t.a_receber), 'faturado e ainda não pago', 'areceber'), 'Ver as guias a receber em Faturas')}
+        ${cartaoPainel('glosado', cartao('% de glosa', pct(t.pct_glosa), 'glosado ÷ faturado', 'pctglosa'), 'Ver as guias glosadas em Faturas')}
       </div>
       ${!P.convenio ? secaoConvenios : ''}
       ${false /* Gustavo 11/12 tarde: 'Por convênio e procedimento' sai do Painel da Clinicar (fica só no Resumo) */ && OPC().painelProcedimentos && P.porProc ? `
@@ -385,6 +385,12 @@
     const todos = $('#proximos-todos');
     if (todos) todos.onclick = () => { P.proximosTodos = true; $('#proximos').innerHTML = proximosPagamentos(); };
     desenharGrafico($('#grafico'), doConv);
+    // painelClicavel (Willian 15/12, CLAUDIA LEMOS): cartão do Painel abre Faturas já filtrada pela situação
+    $$('[data-painel-sit]', caixa).forEach(c => {
+      const ir = () => { P.filtroSit = c.dataset.painelSit; P.busca = ''; if (P.comp === null) P.comp = competencias()[0] || ''; CF().irParaAba('faturas'); };
+      c.onclick = ir;
+      c.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' '){ ev.preventDefault(); ir(); } };
+    });
     $$('[data-ver-faturas]', caixa).forEach(b => b.onclick = () => {
       P.convenio = b.dataset.verFaturas;
       if (!P.comp) P.comp = competencias()[0];
@@ -424,6 +430,10 @@
       ${lista.length > mostrar.length ? `<button type="button" class="link" id="proximos-todos">Mostrar todos (${lista.length})</button>` : ''}`;
   }
 
+  function cartaoPainel(sit, html, dica){
+    if (!OPC().painelClicavel) return html;
+    return html.replace('<div class="cartao ', `<div role="button" tabindex="0" data-painel-sit="${h(sit)}" title="${h(dica)}" class="cartao clicavel `);
+  }
   function cartao(rotulo, valor, sub, classe){
     return `<div class="cartao ${classe}"><span class="rotulo">${h(rotulo)}</span><strong class="valor">${valor}</strong>${sub ? `<small>${h(sub)}</small>` : ''}</div>`;
   }

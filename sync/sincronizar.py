@@ -68,9 +68,16 @@ PASTAS_EXTRAS = {
     "PAM": {"PEDRO MAY": "PEDRO MAY"},   # Willian 23/11: mesmo prestador
     "ANGIOMED": {"FABIO PESSANHA BRITO": "FABIO PESSANHA BRITO"},   # Willian 23/11: mesmo prestador
     "PATHOLOGY": {"CARLA MARCELI": "CARLA MARCELI", "VERONICA RODRIGUES": "VERONICA RODRIGUES"},   # Willian 24/11: juntas na Pathology   # Willian 23/11: mesmo prestador, produção junto na Centrus
+    "HS ENDOSCOPIA": {"HUMBERTO HENRIQUE": "HUMBERTO HENRIQUE"},   # Willian 15/12: Humberto dentro da área da HS
     "AZUL OFTALMOLOGIA": {"ERICK MARCET - AZUL OFTALMOLOGIA": "ERICK MARCET",
                           "RACHEL CAMARGO - AZUL OFTALMOLOGIA": "RACHEL CAMARGO"},
 }
+
+# Planilha com o nome escrito errado pelos robôs (pasta certa): pasta -> começo do nome do arquivo.
+NOME_ARQUIVO_ERRADO = {"HS ENDOSCOPIA": "HS ENDORCOPIA"}   # 15/12: "HS ENDORCOPIA - UNIMED/MEDISERVICE.xlsx" não subia
+
+# Pasta extra que aparece como convênio separado no prestador principal: (prestador, pasta) -> sufixo.
+SUFIXO_CONVENIO_PASTA = {("HS ENDOSCOPIA", "HUMBERTO HENRIQUE"): " PF"}   # Willian 15/12: Humberto PF dentro da HS
 
 # Campo normalizado -> nomes possíveis do cabeçalho (já sem acento, maiúsculo).
 # Bradesco/SulAmérica/Petrobras usam os nomes curtos; Unimed usa os longos.
@@ -444,7 +451,8 @@ def achar_planilha(prestador, pasta_base):
                 continue
             candidatos = [f for f in os.listdir(pasta)
                           if f.lower().endswith(".xlsx") and not f.startswith("~$")
-                          and sem_acento(f).startswith(sem_acento(nome))]
+                          and (sem_acento(f).startswith(sem_acento(nome))
+                               or sem_acento(f).startswith(sem_acento(NOME_ARQUIVO_ERRADO.get(nome, nome))))]
             if len(candidatos) == 1:
                 achadas.setdefault(convenio, []).append((os.path.join(pasta, candidatos[0]), medico))
             elif candidatos:
@@ -697,6 +705,11 @@ def ler_planilha(caminho, convenio, medico_pasta=None):
                 if comp is None:
                     avisos.append(f"linha {n}: sem competência")
                     continue
+                if fat in (None, "") and isinstance(pega("recebido"), (int, float)):
+                    # Willian 15/12: linha incluída pelo espelho sem valor na tabela (Unimed) só tem o recebido:
+                    # faturado = recebido + glosa (antes era ignorada e o convênio sumia da Área)
+                    g = pega("glosado")
+                    fat = pega("recebido") + (g if isinstance(g, (int, float)) else 0)
                 if fat in (None, ""):
                     avisos.append(f"linha {n}: sem valor faturado")
                     continue
@@ -1030,6 +1043,10 @@ def main():
                     print(f"  ! {convenio}: não consegui ler {os.path.basename(caminho)} ({e})", file=sys.stderr)
                     erro = True
                     break
+                suf = SUFIXO_CONVENIO_PASTA.get((prestador, medico_pasta or ""))
+                if suf:   # Willian 15/12: PF dentro da HS separado ("BRADESCO SAÚDE PF")
+                    for l in l1:
+                        l["convenio"] = f"{l['convenio']}{suf}"
                 for l in l1:   # Willian 02/12: médico por guia (sync/medico_por_guia.json) manda sobre a planilha
                     med = MEDICO_POR_GUIA.get(prestador, {}).get(str(l.get("guia") or ""))
                     if med:
