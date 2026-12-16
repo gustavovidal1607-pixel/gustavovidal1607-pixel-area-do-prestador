@@ -385,7 +385,7 @@
     const todos = $('#proximos-todos');
     if (todos) todos.onclick = () => { P.proximosTodos = true; $('#proximos').innerHTML = proximosPagamentos(); };
     desenharGrafico($('#grafico'), doConv);
-    // painelClicavel (Willian 15/12, CLAUDIA LEMOS): cartão do Painel abre Faturas já filtrada pela situação
+    // Cartões do Painel (Willian 15/12, todos os prestadores): cartão abre Faturas já filtrada pela situação
     $$('[data-painel-sit]', caixa).forEach(c => {
       const ir = () => { P.filtroSit = c.dataset.painelSit; P.busca = ''; if (P.comp === null) P.comp = competencias()[0] || ''; CF().irParaAba('faturas'); };
       c.onclick = ir;
@@ -431,7 +431,7 @@
   }
 
   function cartaoPainel(sit, html, dica){
-    if (!OPC().painelClicavel) return html;
+    // Willian 15/12: vale para todos os prestadores (começou na CLAUDIA LEMOS)
     return html.replace('<div class="cartao ', `<div role="button" tabindex="0" data-painel-sit="${h(sit)}" title="${h(dica)}" class="cartao clicavel `);
   }
   function cartao(rotulo, valor, sub, classe){
