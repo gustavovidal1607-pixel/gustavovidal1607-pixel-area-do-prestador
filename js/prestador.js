@@ -1279,6 +1279,15 @@
           <ul class="docs">${porComp[c].map(d => itemDocumento(d)).join('')}</ul>
         </section>`).join('')
         : `<div class="painel vazio"><strong>Nenhum documento${docs.length ? ' com esse filtro' : ' ainda'}</strong>${docs.length ? 'Mude o filtro.' : 'Quando a Faturas Med anexar, eles aparecem aqui.'}</div>`;
+      // Willian 22/12: pacientes de cada protocolo (na tela e no PDF junto com a capa)
+      $('#docs-lista').querySelectorAll('[data-pacientes]').forEach(b => b.onclick = async () => {
+        const d = docs.find(x => String(x.id) === b.dataset.pacientes), caixaP = document.getElementById(`pac-${d.id}`);
+        if (!caixaP.hidden){ caixaP.hidden = true; return; }
+        caixaP.hidden = false; caixaP.innerHTML = '<div class="carregando">Carregando…</div>';
+        try { const pac = await buscarPacientes([d.id], d.prestador_id); caixaP.innerHTML = htmlPacientes(pac[d.id]); }
+        catch (e){ caixaP.innerHTML = `<p class="folha-vazio">${h(e.message)}</p>`; }
+      });
+      $('#docs-lista').querySelectorAll('[data-pdfpac]').forEach(b => b.onclick = () => pdfProtocoloComPacientes(docs.find(x => String(x.id) === b.dataset.pdfpac), b));
     };
     $('#docs').innerHTML = `
       <div class="filtros-portal">
@@ -1318,8 +1327,132 @@
         ${d.excluido_em ? '' : `<div class="doc-acoes">
           <a class="botao secundario pequeno" href="/api/documentos?id=${d.id}" target="_blank" rel="noopener">Abrir</a>
           <a class="botao primario pequeno" href="/api/documentos?id=${d.id}&baixar=1" data-baixar="${d.id}">Baixar</a>
-        </div>`}
+          ${d.categoria === 'protocolo' ? `<button type="button" class="botao secundario pequeno" data-pacientes="${d.id}">Pacientes</button>
+          <button type="button" class="botao secundario pequeno" data-pdfpac="${d.id}">PDF com pacientes</button>` : ''}
+        </div>
+        <div class="doc-pacientes" id="pac-${d.id}" hidden></div>`}
       </li>`;
+  }
+
+
+  // ---------------------------------------------------------------- pacientes de cada protocolo (Willian 22/12/2026)
+  // Capa do protocolo + listagem: data, paciente, guia, procedimento, faturado, recebido (com a data do pagamento) e glosa.
+  // Vem do banco (planilha do prestador): conforme for pago, o recebido aparece sozinho.
+  async function buscarPacientes(ids, prestadorId){
+    if (!ids.length) return {};
+    const out = {};
+    for (let i = 0; i < ids.length; i += 60){
+      const r = await CF().api(`/api/prestador?acao=protocolo-pacientes&prestador=${prestadorId}&docs=${ids.slice(i, i + 60).join(',')}`);
+      Object.assign(out, r.pacientes || {});
+    }
+    return out;
+  }
+  function gruposPacientes(linhas){
+    const g = [];
+    for (const l of linhas){
+      const chave = [l.convenio || '', l.medico || ''].join('|');
+      let x = g[g.length - 1];
+      if (!x || x.chave !== chave){ x = { chave, convenio: l.convenio, medico: l.medico, linhas: [] }; g.push(x); }
+      x.linhas.push(l);
+    }
+    const peso = c => /INTERC/i.test(c || '') ? 1 : 0;   // Unimed: Macaé antes do Intercâmbio
+    return g.sort((a, b) => peso(a.convenio) - peso(b.convenio));
+  }
+  function htmlPacientes(linhas){
+    if (!linhas || !linhas.length) return '<p class="folha-vazio">Nenhum paciente deste protocolo nas planilhas ainda.</p>';
+    const tot = { f: 0, r: 0, g: 0 };
+    const corpo = gruposPacientes(linhas).map(gr => {
+      const linhasHtml = gr.linhas.map(l => {
+        tot.f += +l.faturado || 0; tot.r += +l.recebido || 0; tot.g += Math.max(+l.glosado || 0, 0);
+        return `<tr><td>${l.data ? dataBR(l.data) : ''}</td><td>${h(l.paciente || '')}</td><td>${h(l.guia || l.senha || '')}</td>
+          <td>${h([l.codigo, l.procedimento].filter(Boolean).join(' - '))}</td><td class="n">${l.qtd ?? ''}</td>
+          <td class="n">${dinheiro(l.faturado)}</td><td class="n">${l.recebido ? dinheiro(l.recebido) : ''}</td>
+          <td class="n">${l.glosado > 0 ? dinheiro(l.glosado) : ''}</td><td>${l.data_pagamento ? dataBR(l.data_pagamento) : ''}</td></tr>`;
+      }).join('');
+      return `<tr class="novo-conv"><td class="conv" colspan="9">${h([gr.convenio, gr.medico].filter(Boolean).join(' · '))}</td></tr>${linhasHtml}`;
+    }).join('');
+    return `<div class="folha-rolagem"><table class="folha-tabela pacientes-prot">
+      <thead><tr><th>Data</th><th>Paciente</th><th>Guia</th><th>Procedimento</th><th class="n">Qtd</th><th class="n">Faturado</th><th class="n">Recebido</th><th class="n">Glosa</th><th>Pago em</th></tr></thead>
+      <tbody>${corpo}</tbody>
+      <tfoot><tr><td colspan="5">Total</td><td class="n">${dinheiro(tot.f)}</td><td class="n">${dinheiro(tot.r)}</td><td class="n">${dinheiro(tot.g)}</td><td></td></tr></tfoot>
+    </table></div>`;
+  }
+  // Páginas de listagem no PDF (paisagem), logo depois da capa.
+  async function pdfListagem(doc, d, linhas, prestadorNome){
+    const { StandardFonts, rgb } = window.PDFLib;
+    const fonte = await doc.embedFont(StandardFonts.Helvetica), negrito = await doc.embedFont(StandardFonts.HelveticaBold);
+    const cor = hex => rgb(parseInt(hex.slice(1, 3), 16) / 255, parseInt(hex.slice(3, 5), 16) / 255, parseInt(hex.slice(5, 7), 16) / 255);
+    const AZUL = cor('#0B60B5'), TINTA = cor('#0D2440'), CINZA = cor('#5E6772'), CLARO = cor('#E7F0FA'), LINHA = cor('#D5DFEA'), VERDE = cor('#1B7F4B'), BRANCO = rgb(1, 1, 1);
+    const t = s => String(s ?? '').replace(/[^\x20-\x7E\xA0-\xFF–—•…‘’“”]/g, '?');
+    const W = 841.89, H = 595.28, M = 30;
+    const larg = (s, f, tam) => f.widthOfTextAtSize(t(s), tam);
+    const caber = (s, f, tam, w) => { s = String(s ?? ''); if (larg(s, f, tam) <= w) return s; while (s.length > 1 && larg(s + '…', f, tam) > w) s = s.slice(0, -1); return s + '…'; };
+    let pg, y;
+    const tx = (s, x, yy, { f = fonte, tam = 8, c = TINTA, dir = false } = {}) => { s = t(s); pg.drawText(s, { x: dir ? x - larg(s, f, tam) : x, y: yy, size: tam, font: f, color: c }); };
+    const C = { data: M + 4, pac: 84, guia: 236, proc: 318, qtd: 566, fat: 634, rec: 702, glo: 760, pago: 768 };
+    const titulo = `Protocolo ${d.numero} · ${d.convenio || ''}${d.medico ? ' · ' + d.medico : ''} · ${compBR(d.competencia)}`;
+    const cab = () => {
+      pg.drawRectangle({ x: M, y: y - 7, width: W - 2 * M, height: 20, color: CLARO });
+      [['DATA', C.data], ['PACIENTE', C.pac], ['GUIA', C.guia], ['PROCEDIMENTO', C.proc], ['PAGO EM', C.pago]].forEach(([r, x]) => tx(r, x, y, { f: negrito, tam: 7, c: CINZA }));
+      [['QTD', C.qtd], ['FATURADO', C.fat], ['RECEBIDO', C.rec], ['GLOSA', C.glo]].forEach(([r, x]) => tx(r, x, y, { f: negrito, tam: 7, c: CINZA, dir: true }));
+      y -= 20;
+    };
+    const nova = () => {
+      pg = doc.addPage([W, H]); y = H - M - 6;
+      tx('RELAÇÃO DE PACIENTES DO PROTOCOLO', M, y, { f: negrito, tam: 12, c: AZUL });
+      tx(caber(`${prestadorNome} · ${titulo}`, negrito, 9, W - 2 * M), M, y - 15, { f: negrito, tam: 9 });
+      pg.drawRectangle({ x: M, y: y - 23, width: W - 2 * M, height: 2, color: AZUL });
+      y -= 42; cab();
+      tx(RODAPE_EMPRESA, W / 2 - larg(RODAPE_EMPRESA, fonte, 7) / 2, 18, { tam: 7, c: CINZA });
+    };
+    nova();
+    if (!linhas || !linhas.length){ tx('Nenhum paciente deste protocolo nas planilhas ainda.', M, y, { c: CINZA, tam: 9 }); return; }
+    const tot = { f: 0, r: 0, g: 0 };
+    for (const gr of gruposPacientes(linhas)){
+      if (y < 60) nova();
+      tx(caber([gr.convenio, gr.medico].filter(Boolean).join(' · '), negrito, 8.5, W - 2 * M), M + 4, y, { f: negrito, tam: 8.5, c: AZUL });
+      y -= 13;
+      for (const l of gr.linhas){
+        if (y < 50) nova();
+        tot.f += +l.faturado || 0; tot.r += +l.recebido || 0; tot.g += Math.max(+l.glosado || 0, 0);
+        tx(l.data ? dataBR(l.data) : '', C.data, y);
+        tx(caber(l.paciente || '', fonte, 8, C.guia - C.pac - 6), C.pac, y);
+        tx(caber(l.guia || l.senha || '', fonte, 8, C.proc - C.guia - 6), C.guia, y);
+        tx(caber([l.codigo, l.procedimento].filter(Boolean).join(' - '), fonte, 8, C.qtd - C.proc - 22), C.proc, y);
+        tx(l.qtd ?? '', C.qtd, y, { dir: true });
+        tx(dinheiro(l.faturado), C.fat, y, { dir: true });
+        if (l.recebido) tx(dinheiro(l.recebido), C.rec, y, { dir: true, c: VERDE });
+        if (l.glosado > 0) tx(dinheiro(l.glosado), C.glo, y, { dir: true });
+        if (l.data_pagamento) tx(dataBR(l.data_pagamento), C.pago, y, { c: VERDE });
+        y -= 4; pg.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.4, color: LINHA }); y -= 10;
+      }
+      y -= 4;
+    }
+    if (y < 50) nova();
+    pg.drawRectangle({ x: M, y: y - 7, width: W - 2 * M, height: 20, color: TINTA });
+    tx('TOTAL', M + 8, y, { f: negrito, tam: 9, c: BRANCO });
+    tx(dinheiro(tot.f), C.fat, y, { f: negrito, tam: 8.5, c: BRANCO, dir: true });
+    tx(dinheiro(tot.r), C.rec, y, { f: negrito, tam: 8.5, c: BRANCO, dir: true });
+    tx(dinheiro(tot.g), C.glo, y, { f: negrito, tam: 8.5, c: BRANCO, dir: true });
+  }
+  async function pdfProtocoloComPacientes(d, botao){
+    if (botao) botao.disabled = true;
+    try {
+      await carregarPdfLib();
+      const { PDFDocument } = window.PDFLib;
+      const doc = await PDFDocument.create();
+      const resp = await fetch(`/api/documentos?id=${d.id}`, { credentials: 'same-origin' });
+      if (resp.ok){
+        const pdf = await PDFDocument.load(await resp.arrayBuffer(), { ignoreEncryption: true });
+        (await doc.copyPages(pdf, pdf.getPageIndices())).forEach(p => doc.addPage(p));
+      }
+      const pac = await buscarPacientes([d.id], d.prestador_id);
+      await pdfListagem(doc, d, pac[d.id] || [], d.prestador_nome || '');
+      const url = URL.createObjectURL(new Blob([await doc.save()], { type: 'application/pdf' }));
+      if (!window.open(url, '_blank')){ const a = document.createElement('a'); a.href = url; a.download = `PROTOCOLO ${d.numero} - PACIENTES.pdf`; document.body.appendChild(a); a.click(); a.remove(); }
+      setTimeout(() => URL.revokeObjectURL(url), 120000);
+    } catch (e){ console.error(e); CF().aviso(e.message || 'Não deu para gerar o PDF.', true); }
+    finally { if (botao) botao.disabled = false; }
   }
 
   // ---------------------------------------------------------------- resumo mensal de faturamento
@@ -1464,11 +1597,16 @@
         </div>` : `<p class="folha-vazio">Nada faturado nesta competência.</p>`}
         ${!OPC().semPorExecutante && r.por_medico && r.por_medico.length > 1 ? `
         <section class="folha-conv">
-          <h2>Por executante</h2>
+          <h2>Por médico e convênio</h2>
           <div class="folha-rolagem">
           <table class="folha-tabela">
-            <thead><tr><th>Executante</th>${cabValores}</tr></thead>
-            <tbody>${r.por_medico.map(g => `<tr><td>${h(g.medico || 'Sem executante informado')}</td>${valores(g)}</tr>`).join('')}</tbody>
+            <thead><tr><th>Médico / convênio</th><th>Tipo do lote</th>${cabValores}</tr></thead>
+            <tbody>${r.por_medico.map(gm => {   // Willian 22/12: cada médico separado por convênio e tipo, com o total dele
+              const lm = (r.por_medico_conv || []).filter(x => (x.medico || '') === (gm.medico || ''));
+              return `<tr class="novo-conv"><td class="conv" colspan="8">${h(gm.medico || 'Sem executante informado')}</td></tr>`
+                + lm.map(g => `<tr><td>${h(g.convenio)}</td><td>${h(tipoNome(g.tipo))}</td>${valores(g)}</tr>`).join('')
+                + `<tr class="subtotal"><td></td><td>Total do médico</td>${valores(gm)}</tr>`;
+            }).join('')}</tbody>
           </table>
           </div>
         </section>` : ''}
@@ -1827,19 +1965,33 @@
     COLS.forEach(c => texto(c.v(total), c.x, y, { f: negrito, tam: 9.5, c: BRANCO, alinhar: 'dir' }));
     y -= 44;
     if (r.por_medico && r.por_medico.length > 1){
-      espaco(22 + 34 + 19 * (r.por_medico.length + 1) + 14);
+      // Willian 22/12/2026: 1ª página só o geral; a 2ª página traz cada médico separado por convênio e tipo, com o total dele.
+      novaPagina(false);
       pagina.drawRectangle({ x: M, y: y - 16, width: W - 2 * M, height: 22, color: CLARO });
       pagina.drawRectangle({ x: M, y: y - 16, width: 4, height: 22, color: AZUL });
-      texto('POR MÉDICO', M + 12, y - 9, { f: negrito, tam: 11 });
+      texto('POR MÉDICO E CONVÊNIO', M + 12, y - 9, { f: negrito, tam: 11 });
       y -= 40;
-      cabecalhoTabela('MÉDICO', false, false);
-      for (const g of r.por_medico){
-        if (y - 18 < 70){ novaPagina(false); cabecalhoTabela('MÉDICO', false, false); }
-        texto(caber(g.medico || 'Sem executante informado', fonte, 9, COLS[0].x - xConv - 40), xConv, y, { tam: 9 });
-        valoresLinha(g);
-        y -= 6; pagina.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.5, color: LINHA }); y -= 13;
+      const pmc = r.por_medico_conv || [];
+      for (const gm of r.por_medico){
+        const linhasM = pmc.filter(x => (x.medico || '') === (gm.medico || ''));
+        espaco(20 + 34 + 19 * (linhasM.length + 1));
+        texto(caber(gm.medico || 'Sem executante informado', negrito, 10.5, W - 2 * M), M + 2, y, { f: negrito, tam: 10.5, c: AZUL });
+        y -= 16;
+        cabecalhoTabela('CONVÊNIO', true, false);
+        let convM = null;
+        for (const g of linhasM){
+          if (y - 18 < 70){ novaPagina(false); cabecalhoTabela('CONVÊNIO', true, false); convM = null; }
+          if (g.convenio !== convM){ const tc = larg(g.convenio, negrito, 9) <= xTipo - xConv - 6 ? 9 : 8; texto(caber(g.convenio, negrito, tc, xTipo - xConv - 4), xConv, y, { f: negrito, tam: tc }); }
+          texto(caber(tipoNome(g.tipo), fonte, 9, COLS[0].x - xTipo - 30), xTipo, y, { tam: 9 });
+          valoresLinha(g);
+          convM = g.convenio;
+          y -= 6; pagina.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.5, color: LINHA }); y -= 13;
+        }
+        pagina.drawRectangle({ x: M, y: y - 6, width: W - 2 * M, height: 18, color: FINA });
+        texto('Total do médico', xTipo, y, { f: negrito, tam: 9 });
+        valoresLinha(gm, { f: negrito });
+        y -= 30;
       }
-      y -= 12;
     }
     };
     for (const bl of (blocosResumo(r) || [{ titulo: null, r }])) desenharBloco(bl.r, bl.titulo);
@@ -1869,8 +2021,10 @@
       } else pg.translateContent(0, A4 - altura);        // folha curta: fica no alto da A4
       pg.setSize(W, A4);
     }
-    // Capas: os PDFs dos protocolos da competência, um atrás do outro (só quando pedido).
+    // Capas: os PDFs dos protocolos da competência, um atrás do outro (só quando pedido), cada um com a lista de pacientes.
     const falhas = [];
+    let pacientes = {};
+    if (protocolos.length){ aviso('Buscando os pacientes dos protocolos…'); try { pacientes = await buscarPacientes(protocolos.map(d => d.id), protocolos[0].prestador_id); } catch (e){ console.error(e); } }
     for (let i = 0; i < protocolos.length; i++){
       const d = protocolos[i];
       aviso(`Anexando capa ${i + 1} de ${protocolos.length}…`);
@@ -1881,6 +2035,8 @@
         const paginas = await doc.copyPages(pdf, pdf.getPageIndices());
         paginas.forEach(p => doc.addPage(p));
       } catch (e){ console.error('protocolo', d.id, e); falhas.push(d.numero); }
+      try { await pdfListagem(doc, d, (pacientes || {})[d.id] || [], r.prestador.nome); }   // Willian 22/12: capa + pacientes
+      catch (e){ console.error('pacientes', d.id, e); }
     }
     aviso('Salvando…');
     return { bytes: await doc.save(), paginas: doc.getPageCount(), falhas };

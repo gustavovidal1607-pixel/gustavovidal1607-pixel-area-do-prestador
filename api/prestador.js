@@ -3,6 +3,7 @@
 //   GET /api/prestador?acao=faturas&mes=AAAA-MM[&convenio=X] -> linhas (procedimentos) do mês
 //   GET /api/prestador?acao=resumo&mes=AAAA-MM     -> resumo por convênio + tipo de guia
 //   GET /api/prestador?acao=recursos               -> recursos de glosa, glosas acatadas e em análise para recurso
+//   GET /api/prestador?acao=protocolo-pacientes&docs=ID,... -> pacientes de cada protocolo (capa + listagem)
 //   GET /api/prestador?acao=lancamentos            -> lançamentos do Hospital Unimed em outros convênios (aba LANÇAMENTOS)
 //   Todas aceitam &medico=NOME (só esse médico), &medico=- (linhas sem médico) ou nada (tudo junto).
 //
@@ -104,6 +105,36 @@ module.exports = L.rota(async (req, res) => {
   }
 
   // Aba exclusiva "Lotes Bradesco" (só quem tem a aba: PATHOLOGY). Lotes do ano pela data de envio.
+  // Pacientes de cada protocolo (Willian 22/12/2026): capa + listagem (paciente, data, procedimento, faturado,
+  // recebido e data do pagamento, glosa). Lote = número do protocolo; protocolo mensal da Unimed
+  // ("UNIMED MM.AAAA - ...") = atendimentos Unimed do mês. Vem do banco: o que for pago aparece sozinho.
+  //   GET /api/prestador?acao=protocolo-pacientes&docs=ID,ID,...
+  if (acao === 'protocolo-pacientes'){
+    const ids = String(p.get('docs') || '').split(',').map(Number).filter(n => Number.isInteger(n) && n > 0).slice(0, 300);
+    if (!ids.length) return L.responder(res, 400, { erro: 'Informe os protocolos.' });
+    const docs = await db.query(`SELECT id, convenio, numero, medico, competencia FROM documentos
+                                  WHERE id = ANY($1::int[]) AND prestador_id = $2 AND categoria = 'protocolo' AND excluido_em IS NULL`, [ids, prestadorId]);
+    const campos = `convenio, operadora, lote, paciente, guia, senha, to_char(data, 'YYYY-MM-DD') AS data, codigo, procedimento,
+                    qtd::float8 AS qtd, faturado::float8 AS faturado, recebido::float8 AS recebido, glosado::float8 AS glosado,
+                    to_char(data_pagamento, 'YYYY-MM-DD') AS data_pagamento, situacao, medico, motivo_glosa`;
+    const pacientes = {};
+    for (const d of docs){
+      const um = /^UNIMED (\d{2})\.(\d{4})\b/.exec(d.numero || '');
+      let linhas;
+      if (um){
+        linhas = await db.query(`SELECT ${campos} FROM producao
+            WHERE prestador_id = $1 AND upper(convenio) LIKE 'UNIMED%' AND to_char(COALESCE(data, to_date(competencia || '-01', 'YYYY-MM-DD')), 'YYYY-MM') = $2
+              AND ($3::text IS NULL OR medico = $3 OR NOT EXISTS (SELECT 1 FROM producao x WHERE x.prestador_id = $1 AND x.medico = $3))
+            ORDER BY convenio, medico NULLS FIRST, data, paciente, guia`, [prestadorId, `${um[2]}-${um[1]}`, d.medico || null]);
+      } else {
+        linhas = await db.query(`SELECT ${campos} FROM producao WHERE prestador_id = $1 AND lote = $2
+            ORDER BY convenio, medico NULLS FIRST, data, paciente, guia`, [prestadorId, String(d.numero)]);
+      }
+      pacientes[d.id] = linhas;
+    }
+    return L.responder(res, 200, { pacientes });
+  }
+
   if (acao === 'lotes'){
     if (!L.abasExtras(prestador.nome).includes('lotes')) return L.responder(res, 404, { erro: 'Esta aba não existe para este prestador.' });
     const ano = /^\d{4}$/.test(p.get('ano') || '') ? p.get('ano') : L.hojeBrasil().slice(0, 4);
@@ -288,6 +319,13 @@ module.exports = L.rota(async (req, res) => {
          FROM producao WHERE prestador_id = $1 AND competencia = $2 AND ($3::text[] IS NULL OR tipo = ANY($3::text[]))
         GROUP BY COALESCE(medico, '') ORDER BY COALESCE(medico, '') = '', 1`,
       [prestadorId, mes, soTipos]) : [];
+    // Willian 22/12/2026: 2ª página do Resumo = cada médico separado por convênio e tipo (1ª página só o geral).
+    const por_medico_conv = !medico && medicos.length ? await db.query(
+      `SELECT COALESCE(medico, '') AS medico, convenio, tipo, ${SOMAS}
+         FROM producao WHERE prestador_id = $1 AND competencia = $2 AND ($3::text[] IS NULL OR tipo = ANY($3::text[]))
+        GROUP BY COALESCE(medico, ''), convenio, tipo
+        ORDER BY COALESCE(medico, '') = '', 1, convenio, CASE tipo WHEN 'CONSULTA' THEN 1 WHEN 'SADT' THEN 2 WHEN 'HONORÁRIO' THEN 3 ELSE 4 END, tipo`,
+      [prestadorId, mes, soTipos]) : [];
     // CLINICAR (opção painelProcedimentos — Gustavo 11/12/2026): o Resumo mensal sai por PROCEDIMENTO (mesma conta do
     // Painel e de Faturas: L.resumirAtendimentos), com a situação/previsão de pagamento de cada convênio
     // (Unimed por operadora, como na tabela de procedimentos).
@@ -347,7 +385,7 @@ module.exports = L.rota(async (req, res) => {
       Object.values(situacao).forEach(x => { delete x._parte; });
       procedimentos = { ordem: L.PROCEDIMENTOS_GUIA[regraProc].ordem, linhas: rp.linhas, situacao };
     }
-    return L.responder(res, 200, { prestador, mes, grupos, por_convenio, por_medico, procedimentos, gerado_em: new Date().toISOString(), ...infoMedico });
+    return L.responder(res, 200, { prestador, mes, grupos, por_convenio, por_medico, por_medico_conv, procedimentos, gerado_em: new Date().toISOString(), ...infoMedico });
   }
 
   return L.responder(res, 400, { erro: 'Ação desconhecida.' });
