@@ -1279,15 +1279,6 @@
           <ul class="docs">${porComp[c].map(d => itemDocumento(d)).join('')}</ul>
         </section>`).join('')
         : `<div class="painel vazio"><strong>Nenhum documento${docs.length ? ' com esse filtro' : ' ainda'}</strong>${docs.length ? 'Mude o filtro.' : 'Quando a Faturas Med anexar, eles aparecem aqui.'}</div>`;
-      // Willian 22/12: pacientes de cada protocolo (na tela e no PDF junto com a capa)
-      $('#docs-lista').querySelectorAll('[data-pacientes]').forEach(b => b.onclick = async () => {
-        const d = docs.find(x => String(x.id) === b.dataset.pacientes), caixaP = document.getElementById(`pac-${d.id}`);
-        if (!caixaP.hidden){ caixaP.hidden = true; return; }
-        caixaP.hidden = false; caixaP.innerHTML = '<div class="carregando">Carregando…</div>';
-        try { const pac = await buscarPacientes([d.id], d.prestador_id); caixaP.innerHTML = htmlPacientes(pac[d.id]); }
-        catch (e){ caixaP.innerHTML = `<p class="folha-vazio">${h(e.message)}</p>`; }
-      });
-      $('#docs-lista').querySelectorAll('[data-pdfpac]').forEach(b => b.onclick = () => pdfProtocoloComPacientes(docs.find(x => String(x.id) === b.dataset.pdfpac), b));
     };
     $('#docs').innerHTML = `
       <div class="filtros-portal">
@@ -1327,10 +1318,7 @@
         ${d.excluido_em ? '' : `<div class="doc-acoes">
           <a class="botao secundario pequeno" href="/api/documentos?id=${d.id}" target="_blank" rel="noopener">Abrir</a>
           <a class="botao primario pequeno" href="/api/documentos?id=${d.id}&baixar=1" data-baixar="${d.id}">Baixar</a>
-          ${d.categoria === 'protocolo' ? `<button type="button" class="botao secundario pequeno" data-pacientes="${d.id}">Pacientes</button>
-          <button type="button" class="botao secundario pequeno" data-pdfpac="${d.id}">PDF com pacientes</button>` : ''}
-        </div>
-        <div class="doc-pacientes" id="pac-${d.id}" hidden></div>`}
+        </div>`}
       </li>`;
   }
 
