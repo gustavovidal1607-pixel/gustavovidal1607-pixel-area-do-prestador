@@ -1335,7 +1335,9 @@
     }
     return out;
   }
-  function gruposPacientes(linhas){
+  // Ordem dos médicos na listagem (Willian 22/12: Angiomed = Rafael primeiro, depois Fábio); os outros em ordem alfabética.
+  const ORDEM_MEDICOS_LISTA = { 'ANGIOMED': ['RAFAEL', 'FABIO'] };
+  function gruposPacientes(linhas, prestadorNome = ''){
     const g = [];
     const porChave = new Map();
     for (const l of linhas){
@@ -1348,7 +1350,9 @@
     }
     const peso = c => /INTERC/i.test(c || '') ? 1 : 0;   // Unimed: Macaé antes do Intercâmbio
     g.forEach(x => x.linhas.sort((a, b) => String(a.data || '').localeCompare(String(b.data || '')) || String(a.paciente || '').localeCompare(String(b.paciente || ''))));
-    return g.sort((a, b) => String(a.medico || '').localeCompare(String(b.medico || '')) || peso(a.convenio) - peso(b.convenio));
+    const ordem = ORDEM_MEDICOS_LISTA[String(prestadorNome || '').toUpperCase()] || [];
+    const pos = m => { const i = ordem.findIndex(o => String(m || '').toUpperCase().includes(o)); return i < 0 ? ordem.length : i; };
+    return g.sort((a, b) => pos(a.medico) - pos(b.medico) || String(a.medico || '').localeCompare(String(b.medico || '')) || peso(a.convenio) - peso(b.convenio));
   }
   function htmlPacientes(linhas){
     if (!linhas || !linhas.length) return '<p class="folha-vazio">Nenhum paciente deste protocolo nas planilhas ainda.</p>';
@@ -1400,12 +1404,18 @@
     nova();
     if (!linhas || !linhas.length){ tx('Nenhum paciente deste protocolo nas planilhas ainda.', M, y, { c: CINZA, tam: 9 }); return; }
     const tot = { f: 0, r: 0, g: 0 };
-    for (const gr of gruposPacientes(linhas)){
-      if (y < 60) nova();
-      tx(caber([gr.convenio, gr.medico].filter(Boolean).join(' · '), negrito, 8.5, W - 2 * M), M + 4, y, { f: negrito, tam: 8.5, c: AZUL });
-      y -= 13;
+    let medAnt = null, primeiro = true;
+    for (const gr of gruposPacientes(linhas, prestadorNome)){
+      // Willian 22/12: cada médico começa em página nova; grupo que passa de página repete o título; subtotal por grupo
+      if ((!primeiro && (gr.medico || '') !== medAnt) || y < 90) nova();
+      primeiro = false; medAnt = gr.medico || '';
+      const nomeGr = [gr.convenio, gr.medico].filter(Boolean).join(' · ');
+      const tituloGr = cont => { tx(caber(nomeGr + (cont ? ' (continuação)' : ''), negrito, 8.5, W - 2 * M), M + 4, y, { f: negrito, tam: 8.5, c: AZUL }); y -= 13; };
+      tituloGr(false);
+      const sub = { f: 0, r: 0, g: 0, n: 0 };
       for (const l of gr.linhas){
-        if (y < 50) nova();
+        if (y < 50){ nova(); tituloGr(true); }
+        sub.f += +l.faturado || 0; sub.r += +l.recebido || 0; sub.g += Math.max(+l.glosado || 0, 0); sub.n++;
         tot.f += +l.faturado || 0; tot.r += +l.recebido || 0; tot.g += Math.max(+l.glosado || 0, 0);
         tx(l.data ? dataBR(l.data) : '', C.data, y);
         tx(caber(l.paciente || '', fonte, 8, C.guia - C.pac - 6), C.pac, y);
@@ -1418,7 +1428,13 @@
         if (l.data_pagamento) tx(dataBR(l.data_pagamento), C.pago, y, { c: VERDE });
         y -= 4; pg.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.4, color: LINHA }); y -= 10;
       }
-      y -= 4;
+      if (y < 50){ nova(); tituloGr(true); }
+      pg.drawRectangle({ x: M, y: y - 5, width: W - 2 * M, height: 16, color: CLARO });
+      tx(caber(`Subtotal ${nomeGr} · ${sub.n} procedimento${sub.n === 1 ? '' : 's'}`, negrito, 8, C.qtd - C.pac - 10), C.pac, y, { f: negrito });
+      tx(dinheiro(sub.f), C.fat, y, { f: negrito, dir: true });
+      if (sub.r) tx(dinheiro(sub.r), C.rec, y, { f: negrito, dir: true, c: VERDE });
+      if (sub.g) tx(dinheiro(sub.g), C.glo, y, { f: negrito, dir: true });
+      y -= 24;
     }
     if (y < 50) nova();
     pg.drawRectangle({ x: M, y: y - 7, width: W - 2 * M, height: 20, color: TINTA });
