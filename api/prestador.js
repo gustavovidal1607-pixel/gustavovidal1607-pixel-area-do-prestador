@@ -321,7 +321,16 @@ module.exports = L.rota(async (req, res) => {
       [prestadorId, mes, soTipos]) : [];
     // Willian 22/12/2026: 2ª página do Resumo = cada médico separado por convênio e tipo (1ª página só o geral).
     const por_medico_conv = !medico && medicos.length ? await db.query(
-      `SELECT COALESCE(medico, '') AS medico, convenio, tipo, ${SOMAS}
+      `SELECT COALESCE(medico, '') AS medico, convenio, tipo, ${SOMAS},
+              count(*) FILTER (WHERE situacao <> 'aguardando')::int AS n_pagos,
+              count(*) FILTER (WHERE situacao = 'aguardando')::int AS n_aguardando,
+              bool_and(situacao = 'glosado') AS tudo_glosado,
+              to_char(min(data_pagamento) FILTER (WHERE situacao <> 'aguardando'), 'YYYY-MM-DD') AS pago_de,
+              to_char(max(data_pagamento) FILTER (WHERE situacao <> 'aguardando'), 'YYYY-MM-DD') AS data_pagamento,
+              to_char(max(COALESCE((SELECT d.previsao_pagamento FROM documentos d
+                 WHERE d.prestador_id = producao.prestador_id AND d.categoria = 'protocolo' AND d.excluido_em IS NULL
+                   AND d.numero = producao.lote AND d.previsao_pagamento IS NOT NULL ORDER BY d.id DESC LIMIT 1),
+                 previsao_pagamento)) FILTER (WHERE situacao = 'aguardando'), 'YYYY-MM-DD') AS previsao
          FROM producao WHERE prestador_id = $1 AND competencia = $2 AND ($3::text[] IS NULL OR tipo = ANY($3::text[]))
         GROUP BY COALESCE(medico, ''), convenio, tipo
         ORDER BY COALESCE(medico, '') = '', 1, convenio, CASE tipo WHEN 'CONSULTA' THEN 1 WHEN 'SADT' THEN 2 WHEN 'HONORÁRIO' THEN 3 ELSE 4 END, tipo`,

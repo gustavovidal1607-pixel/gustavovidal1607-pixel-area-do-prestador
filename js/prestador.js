@@ -1592,12 +1592,12 @@
           <h2>Por médico e convênio</h2>
           <div class="folha-rolagem">
           <table class="folha-tabela">
-            <thead><tr><th>Médico / convênio</th><th>Tipo do lote</th>${cabValores}</tr></thead>
+            <thead><tr><th>Médico / convênio</th><th>Tipo do lote</th>${cabValores}<th class="sit-txt">Situação</th></tr></thead>
             <tbody>${r.por_medico.map(gm => {   // Willian 22/12: cada médico separado por convênio e tipo, com o total dele
               const lm = (r.por_medico_conv || []).filter(x => (x.medico || '') === (gm.medico || ''));
-              return `<tr class="novo-conv"><td class="conv" colspan="8">${h(gm.medico || 'Sem executante informado')}</td></tr>`
-                + lm.map(g => `<tr><td>${h(g.convenio)}</td><td>${h(tipoNome(g.tipo))}</td>${valores(g)}</tr>`).join('')
-                + `<tr class="subtotal"><td></td><td>Total do médico</td>${valores(gm)}</tr>`;
+              return `<tr class="novo-conv"><td class="conv" colspan="9">${h(gm.medico || 'Sem executante informado')}</td></tr>`
+                + lm.map(g => `<tr><td>${h(g.convenio)}</td><td>${h(tipoNome(g.tipo))}</td>${valores(g)}<td class="sit-txt ${situacaoGrupo(g.convenio, g).classe}">${situacaoHtml(g.convenio, g)}</td></tr>`).join('')
+                + `<tr class="subtotal"><td></td><td>Total do médico</td>${valores(gm)}<td></td></tr>`;
             }).join('')}</tbody>
           </table>
           </div>
@@ -1906,6 +1906,21 @@
     const valoresLinha = (g, opc) => COLS.forEach(c => texto(c.v(g), c.x, y, { tam: 9, alinhar: 'dir', ...opc }));
     // corta o texto para caber até a largura (nomes longos de médico/convênio)
     const caber = (s, f, tam, w) => { s = String(s); if (larg(s, f, tam) <= w) return s; while (s.length > 1 && larg(s + '…', f, tam) > w) s = s.slice(0, -1); return s + '…'; };
+    // situação: uma linha; se não couber (pago + aguardando), duas linhas menores
+    const desenharSituacao = g => {
+      const sg = situacaoGrupo(g.convenio, g), corSit = sg.classe === 'pago' ? VERDE : TINTA;
+      const umaLinha = sg.partes.join(' · ');
+      if (larg(umaLinha, fonte, 8.5) <= xFim - xSit){
+        if (sg.partes.length > 1){
+          const p0 = sg.partes[0] + ' · ';
+          texto(p0, xSit, y, { tam: 8.5, c: VERDE });
+          texto(sg.partes.slice(1).join(' · '), xSit + larg(p0, fonte, 8.5), y, { tam: 8.5 });
+        } else texto(umaLinha, xSit, y, { tam: 8.5, c: corSit });
+      } else if (sg.partes.length > 1){
+        texto(caber(sg.partes[0] + ' ·', fonte, 7.5, xFim - xSit), xSit, y + 4, { tam: 7.5, c: VERDE });
+        texto(caber(sg.partes[1], fonte, 7.5, xFim - xSit), xSit, y - 4.5, { tam: 7.5 });
+      } else texto(caber(umaLinha, fonte, 7.5, xFim - xSit), xSit, y, { tam: 7.5, c: corSit });
+    };
     const desenharBloco = (r, titulo) => {
       if (titulo){   // blocosPF (Willian 16/12): título do bloco
         espaco(22 + 34 + 19 * 3);
@@ -1929,7 +1944,8 @@
           if (l.primeira || g.convenio !== convAtual) { const tc = larg(g.convenio, negrito, 9) <= xTipo - xConv - 6 ? 9 : 8; texto(caber(g.convenio, negrito, tc, xTipo - xConv - 4), xConv, y, { f: negrito, tam: tc }); }
           texto(caber(tipoNome(g.tipo), fonte, 9, COLS[0].x - xTipo - 30), xTipo, y, { tam: 9 });
           valoresLinha(g);
-          // situação: uma linha; se não couber (pago + aguardando), duas linhas menores
+          desenharSituacao(g);
+          if (false){
           const sg = situacaoGrupo(g.convenio, g), corSit = sg.classe === 'pago' ? VERDE : TINTA;
           const umaLinha = sg.partes.join(' · ');
           if (larg(umaLinha, fonte, 8.5) <= xFim - xSit){
@@ -1943,6 +1959,7 @@
             texto(caber(sg.partes[0] + ' ·', fonte, 7.5, xFim - xSit), xSit, y + 4, { tam: 7.5, c: VERDE });
             texto(caber(sg.partes[1], fonte, 7.5, xFim - xSit), xSit, y - 4.5, { tam: 7.5 });
           } else texto(caber(umaLinha, fonte, 7.5, xFim - xSit), xSit, y, { tam: 7.5, c: corSit });
+          }
         }
         convAtual = g.convenio;
         y -= 6; pagina.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.5, color: LINHA }); y -= 13;
@@ -1969,13 +1986,14 @@
         espaco(20 + 34 + 19 * (linhasM.length + 1));
         texto(caber(gm.medico || 'Sem executante informado', negrito, 10.5, W - 2 * M), M + 2, y, { f: negrito, tam: 10.5, c: AZUL });
         y -= 26;
-        cabecalhoTabela('CONVÊNIO', true, false);
+        cabecalhoTabela('CONVÊNIO', true, true);
         let convM = null;
         for (const g of linhasM){
-          if (y - 18 < 70){ novaPagina(false); cabecalhoTabela('CONVÊNIO', true, false); convM = null; }
+          if (y - 18 < 70){ novaPagina(false); cabecalhoTabela('CONVÊNIO', true, true); convM = null; }
           if (g.convenio !== convM){ const tc = larg(g.convenio, negrito, 9) <= xTipo - xConv - 6 ? 9 : 8; texto(caber(g.convenio, negrito, tc, xTipo - xConv - 4), xConv, y, { f: negrito, tam: tc }); }
           texto(caber(tipoNome(g.tipo), fonte, 9, COLS[0].x - xTipo - 30), xTipo, y, { tam: 9 });
           valoresLinha(g);
+          desenharSituacao(g);
           convM = g.convenio;
           y -= 6; pagina.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.5, color: LINHA }); y -= 13;
         }
