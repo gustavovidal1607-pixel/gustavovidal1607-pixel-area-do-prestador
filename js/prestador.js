@@ -1968,7 +1968,7 @@
         const linhasM = pmc.filter(x => (x.medico || '') === (gm.medico || ''));
         espaco(20 + 34 + 19 * (linhasM.length + 1));
         texto(caber(gm.medico || 'Sem executante informado', negrito, 10.5, W - 2 * M), M + 2, y, { f: negrito, tam: 10.5, c: AZUL });
-        y -= 16;
+        y -= 26;
         cabecalhoTabela('CONVÊNIO', true, false);
         let convM = null;
         for (const g of linhasM){
