@@ -66,9 +66,10 @@ PASTAS_EXTRAS = {
     "CAEM": {"CLAUDIO LUIZ LOURENÇO": "CLAUDIO LUIZ LOURENÇO"},
     "CENTRUS": {"FERNANDO LINHARES": "FERNANDO LINHARES"},
     "PAM": {"PEDRO MAY": "PEDRO MAY"},   # Willian 23/11: mesmo prestador
-    "ANGIOMED": {"FABIO PESSANHA BRITO": "FABIO PESSANHA BRITO"},   # Willian 23/11: mesmo prestador
+    # "ANGIOMED": {"FABIO PESSANHA BRITO": ...} TIRADO 22/12 (Willian): Angiomed = PJ (Bradesco + Unimed exames); Fábio PF (Petrobras + Unimed consultas) na área dele
     "PATHOLOGY": {"CARLA MARCELI": "CARLA MARCELI", "VERONICA RODRIGUES": "VERONICA RODRIGUES"},   # Willian 24/11: juntas na Pathology   # Willian 23/11: mesmo prestador, produção junto na Centrus
     "HS ENDOSCOPIA": {"HUMBERTO HENRIQUE": "HUMBERTO HENRIQUE"},   # Willian 15/12: Humberto dentro da área da HS
+    "IMN - MACAÉ": {"IMN - RO": "RIO DAS OSTRAS"},   # Willian 17/12: IMN unificado (login imn), Rio das Ostras dentro
     "AZUL OFTALMOLOGIA": {"ERICK MARCET - AZUL OFTALMOLOGIA": "ERICK MARCET",
                           "RACHEL CAMARGO - AZUL OFTALMOLOGIA": "RACHEL CAMARGO"},
 }
@@ -77,7 +78,15 @@ PASTAS_EXTRAS = {
 NOME_ARQUIVO_ERRADO = {"HS ENDOSCOPIA": "HS ENDORCOPIA"}   # 15/12: "HS ENDORCOPIA - UNIMED/MEDISERVICE.xlsx" não subia
 
 # Pasta extra que aparece como convênio separado no prestador principal: (prestador, pasta) -> sufixo.
-SUFIXO_CONVENIO_PASTA = {("HS ENDOSCOPIA", "HUMBERTO HENRIQUE"): " PF"}   # Willian 15/12: Humberto PF dentro da HS
+SUFIXO_CONVENIO_PASTA = {("HS ENDOSCOPIA", "HUMBERTO HENRIQUE"): " PF",
+                         ("IMN - MACAÉ", "RIO DAS OSTRAS"): " - RIO DAS OSTRAS"}   # Willian 15/12: Humberto PF dentro da HS
+
+# Willian 16/12: linhas de OUTRO prestador que também aparecem na área de um médico, como REPASSE
+# (o outro prestador recebe e paga o médico). {prestador: [(pasta de origem, filtro no MÉDICO, sufixo do convênio)]}.
+# Só entram as linhas cujo MÉDICO contém o filtro; a área do prestador de origem continua igual.
+REPASSE_DE_OUTRO = {
+    "RAFAEL PEÇANHA": [("ANGIOMED", "RAFAEL", " - ANGIOMED (REPASSE)")],
+}
 
 # Campo normalizado -> nomes possíveis do cabeçalho (já sem acento, maiúsculo).
 # Bradesco/SulAmérica/Petrobras usam os nomes curtos; Unimed usa os longos.
@@ -1070,6 +1079,30 @@ def main():
             if prestador in UNIMED_SEPARADA and sem_acento(convenio).upper() == "UNIMED":
                 for l in linhas:
                     l["convenio"] = unimed_da_linha(l.get("operadora"))
+            for origem, filtro, suf_rep in REPASSE_DE_OUTRO.get(prestador, []):   # Willian 16/12 (Rafael x Angiomed)
+                if erro:
+                    break
+                for conv_o, cam_o in achar_planilha(origem, a.pasta):
+                    if sem_acento(conv_o) != sem_acento(convenio):
+                        continue
+                    for caminho_o, med_o in cam_o:
+                        try:
+                            lo, ao, abao, do_, _ = ler_planilha(caminho_o, conv_o, med_o or EXECUTANTE_PADRAO.get(origem))
+                        except Exception as e:
+                            print(f"  ! {convenio}: não consegui ler {os.path.basename(caminho_o)} ({e})", file=sys.stderr)
+                            erro = True
+                            break
+                        for l in lo:   # médico por guia (medico_por_guia.json) do prestador de origem
+                            med = MEDICO_POR_GUIA.get(origem, {}).get(str(l.get("guia") or ""))
+                            if med:
+                                l["medico"] = med
+                        lo = [l for l in lo if sem_acento(filtro) in sem_acento(str(l.get("medico") or "")).upper()]
+                        for l in lo:
+                            l["convenio"] = f"{l['convenio']}{suf_rep}"
+                        print(f"    + {len(lo)} linhas de {origem} ({filtro}) como repasse")
+                        linhas += lo
+                        m = dt.datetime.fromtimestamp(os.path.getmtime(caminho_o)).astimezone().isoformat()
+                        modificado = max(modificado or m, m)
             if erro:  # não manda metade: o portal trocaria tudo do convênio pelo que leu
                 falhas += 1
                 continue

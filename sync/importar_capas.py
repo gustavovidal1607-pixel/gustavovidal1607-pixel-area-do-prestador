@@ -16,7 +16,7 @@ Padrões que entende (23/11/2026):
       número = "NUMERO DO PROTOCOLO" dentro do PDF (é o que a planilha chama de LOTE)
   SULAMERICA\\MM.AAAA\\<PRESTADOR> - <TIPO> - GRD <n> - dd.mm.aa.pdf
   AMIL\\COMP MM.AA\\<PRESTADOR>.pdf   (lista de protocolos gerados; o 1º vira o número, os outros vão na observação)
-  UNIMED: ainda não (pasta VOXIS/LOTE GUIA tem outro formato).
+  UNIMED/PROTOCOLO UNIMED/MM.AAAA/<NOME>_..._PROTOCOLO_UNIMED.pdf  (+ _prestadores.json: nome -> prestador; Willian 22/12)
 
 Uso:
   python sync/importar_capas.py --url https://<portal> --login <usuario.equipe>   (senha: FATURAS_SYNC_SENHA)
@@ -216,6 +216,36 @@ def capas_medsenior(base, so_prestador=None):
             }
 
 
+def capas_unimed(base, so_prestador=None):
+    r"""UNIMED (Willian 22/12/2026): protocolo de faturamento mensal (balanço HILUM + Voxis + Amplimed, modelo oficial)
+    em FATURAMENTO\UNIMED\PROTOCOLO UNIMED\MM.AAAA\<NOME>_01-MM-AAAA a DD-MM-AAAA_PROTOCOLO_UNIMED.pdf;
+    _prestadores.json na pasta = <NOME> -> pasta do prestador."""
+    pasta = os.path.join(base, "UNIMED", "PROTOCOLO UNIMED")
+    if not os.path.isdir(pasta):
+        return
+    for sub in sorted(os.listdir(pasta)):
+        m = re.fullmatch(r"(\d{2})\.(\d{4})", sub)
+        if not m:
+            continue
+        try:
+            idx = json.load(open(os.path.join(pasta, sub, "_prestadores.json"), encoding="utf-8"))
+        except Exception:
+            idx = {}
+        for nome in sorted(os.listdir(os.path.join(pasta, sub))):
+            if not nome.upper().endswith("_PROTOCOLO_UNIMED.PDF"):
+                continue
+            quem = nome.split("_")[0]
+            caminho = os.path.join(pasta, sub, nome)
+            prest, _, medico = str(idx.get(quem, quem)).partition("|")   # "CAEM|CLAUDIO FILHO" = prestador|médico
+            yield {
+                "convenio": "UNIMED", "competencia": f"{m.group(2)}-{m.group(1)}", "prestador": prest, "medico": medico or None,
+                "numero": f"UNIMED {sub} - {quem}"[:60],   # o portal guarda até 60 caracteres
+                "data_envio": data_arquivo(caminho), "tipo": "", "caminho": caminho,
+                "origem": f"UNIMED/PROTOCOLO UNIMED/{sub}/{nome}",
+                "observacao": "Protocolo de faturamento Unimed do mês (Unimed Macaé e Intercâmbio)",
+            }
+
+
 # ---------------------------------------------------------------- prestador pelo nome do arquivo
 
 def montar_indice(prestadores):
@@ -295,6 +325,22 @@ class Portal:
         return self._req(f"/api/documentos?acao=enviar&{q}", pdf, "application/pdf")
 
 
+def so_capa(caminho):
+    """Willian 16/12/2026: SulAmérica = só a CAPA (Protocolo de Remessa de Contas), sem as guias TISS que vêm no mesmo PDF.
+    Devolve um PDF temporário com as páginas antes da 1ª guia (ou o próprio arquivo se não houver guia)."""
+    import tempfile
+    import pymupdf
+    d = pymupdf.open(caminho)
+    k = next((i for i, pg in enumerate(d) if "GUIA DE" in pg.get_text().upper()), None)
+    if not k:
+        return caminho
+    novo = pymupdf.open()
+    novo.insert_pdf(d, from_page=0, to_page=k - 1)
+    saida = os.path.join(tempfile.gettempdir(), "capa_" + os.path.basename(caminho))
+    novo.save(saida)
+    return saida
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description="Anexa as capas (protocolos dos portais) no portal do prestador.")
@@ -303,10 +349,11 @@ def main():
     ap.add_argument("--pasta", default=PASTA_CAPAS)
     ap.add_argument("--prestador", action="append", help="só este(s) prestador(es)")
     ap.add_argument("--so-listar", action="store_true", help="não envia nada, só mostra")
+    ap.add_argument("--refazer-sul", action="store_true", help="troca as capas SulAmérica já anexadas pela versão só com a capa")
     a = ap.parse_args()
 
     capas = []
-    for fn in (capas_bradesco, capas_petrobras, capas_sulamerica, capas_amil, capas_medsenior):
+    for fn in (capas_bradesco, capas_petrobras, capas_sulamerica, capas_amil, capas_medsenior, capas_unimed):
         capas.extend(fn(a.pasta))
     print(f"{len(capas)} capa(s) encontradas em {a.pasta}")
 
@@ -318,7 +365,14 @@ def main():
     print(f"Entrou no portal como {u.get('nome')} (equipe).")
     dados = portal.dados()
     idx = montar_indice([p for p in dados["prestadores"] if p["ativo"]])
-    existentes = {(d["prestador_id"], str(d["numero"])) for d in portal.protocolos() if not d.get("excluido_em")}
+    docs = [d for d in portal.protocolos() if not d.get("excluido_em")]
+    existentes = {(d["prestador_id"], str(d["numero"])) for d in docs}
+    antigos_sul = {}
+    if a.refazer_sul:   # Willian 16/12: as capas Sul já anexadas vinham com as guias -> subir só a capa e excluir a antiga
+        for d in docs:
+            if sem_acento(str(d.get("convenio") or "")).upper().startswith("SULAMERICA"):
+                antigos_sul.setdefault((d["prestador_id"], str(d["numero"])), []).append(d)
+                existentes.discard((d["prestador_id"], str(d["numero"])))
 
     filtro = {sem_acento(x) for x in (a.prestador or [])}
     enviadas = puladas = repetidas = 0
@@ -334,7 +388,8 @@ def main():
         if (pid, c["numero"]) in existentes:
             repetidas += 1
             continue
-        tamanho = os.path.getsize(c["caminho"])
+        arquivo = so_capa(c["caminho"]) if c["convenio"] == "SULAMÉRICA" else c["caminho"]
+        tamanho = os.path.getsize(arquivo)
         if tamanho > LIMITE_PDF:
             print(f"  ! {c['origem']}: {tamanho / 1048576:.1f} MB passa de 4 MB, anexe pela tela (pulei)")
             puladas += 1
@@ -349,7 +404,9 @@ def main():
         if a.so_listar:
             continue
         try:
-            portal.enviar(meta, c["caminho"])
+            portal.enviar(meta, arquivo)
+            for d in antigos_sul.pop((pid, c["numero"]), []):
+                portal._req(f"/api/documentos?id={d['id']}", metodo="DELETE")
             existentes.add((pid, c["numero"]))
             enviadas += 1
         except Exception as e:

@@ -29,19 +29,19 @@ Uso:
   python sync/importar_espelhos.py --url https://<portal> --login <usuario.equipe>   (senha: FATURAS_SYNC_SENHA)
   python sync/importar_espelhos.py --prestador "CENTRUS" --url ... --login ...
 Variáveis: PORTAL_URL, FATURAS_SYNC_LOGIN, FATURAS_SYNC_SENHA, ESPELHOS_PASTA, ESPELHOS_DESDE (padrão 2026-07).
-Requer: pypdf (só para ler a data do pagamento do Bradesco).
 """
 
 import argparse
 import collections
 import getpass
+import json
 import os
 import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from sincronizar import PRESTADORES, PASTAS_EXTRAS  # noqa: E402
-from importar_capas import Portal, sem_acento, texto_pdf, data_br, LIMITE_PDF  # noqa: E402
+from importar_capas import Portal, sem_acento, LIMITE_PDF  # noqa: E402
 
 PASTA_BASE = os.environ.get("ESPELHOS_PASTA", "//faturasmed/Documents/CONTROLE DE PAGAMENTO")
 DESDE = os.environ.get("ESPELHOS_DESDE", "2026-07")
@@ -107,27 +107,32 @@ def espelhos_unimed(base):
                        "origem": f"UNIMED/{pasta}/{sub}/{nome}"}
 
 
-def espelhos_bradesco(base, ler_pdf=True):
+def espelhos_bradesco(base):
+    """Demonstrativo de Pagamentos COM TRIBUTOS (consolidado do mês), baixado por sync/baixar_tributos_bradesco.py
+    (Willian 24/11: substitui o demonstrativo de pagamento por quinzena). Quando o mês ganha pagamento novo o PDF
+    muda: a observação (pagamentos até / total creditado) muda junto e o portal troca o do mês."""
     for pasta in pastas_convenio(base, "BRADESCO"):
-        p = subpasta(os.path.join(base, "BRADESCO", pasta), "Demonstrativos", "Processados")
+        p = subpasta(os.path.join(base, "BRADESCO", pasta), "Demonstrativos com tributos")
+        if not p:
+            continue
+        try:
+            ctrl = json.load(open(os.path.join(p, "_controle.json"), encoding="utf-8"))
+        except (OSError, ValueError):
+            ctrl = {}
         for nome in pdfs(p):
-            m = re.match(r"(SAUDE|OPERADORA)_DEMO[N]?STRATIVO_(\d+)_(\d{4})-(\d{2})-Q(\d)", nome, re.I)
+            m = re.fullmatch(r"(SAUDE|OPERADORA)_TRIBUTOS_(\d{4}-\d{2})(?:_(PJ|PF))?\.pdf", nome, re.I)   # _PJ/_PF = 2º login (21/12)
             if not m:
-                print(f"  ? BRADESCO/{pasta}/{nome}: nome fora do padrão, pulei")
                 continue
-            caminho = os.path.join(p, nome)
-            comp = f"{m.group(3)}-{m.group(4)}"
+            info = ctrl.get(f"{m.group(1).upper()}_{m.group(2)}" + (f"_{m.group(3).upper()}" if m.group(3) else ""), {})
+            obs = ""
+            if info.get("ultimo_dia"):
+                obs = f"Consolidado do mês: pagamentos até {data_txt(info['ultimo_dia'])}"
+                if info.get("total_creditado"):
+                    obs += f" · total creditado R$ {info['total_creditado']}"
             yield {"convenio": "BRADESCO SAÚDE" if m.group(1).upper() == "SAUDE" else "BRADESCO OPERADORA", "pasta": pasta,
-                   "competencia": comp, "tipo": "Demonstrativo de pagamento", "numero": f"{m.group(5)}ª quinzena",
-                   "data": None, "ler_data": ler_pdf, "caminho": caminho, "origem": f"BRADESCO/{pasta}/{nome}"}
-
-
-def data_pagamento_bradesco(c):
-    """Data do pagamento escrita no PDF; vale ela para a competência (o nome pode ser do processamento)."""
-    d = data_br((re.search(r"Data do pagamento\s*(\d{2}/\d{2}/\d{4})", texto_pdf(c["caminho"])) or [None, ""])[1])
-    if d:
-        c["data"] = d
-        c["competencia"] = d[:7]
+                   "competencia": m.group(2), "tipo": "Demonstrativo com tributos", "numero": (m.group(3) or "").upper(),
+                   "data": info.get("ultimo_dia"), "observacao": obs, "substituivel": True,
+                   "caminho": os.path.join(p, nome), "origem": f"BRADESCO/{pasta}/{nome}"}
 
 
 def espelhos_mediservice(base):
@@ -223,7 +228,7 @@ def main():
     portal = None
     if a.so_listar:
         prestadores = [{"id": i + 1, "nome": n} for i, n in enumerate(PRESTADORES)]
-        existentes = set()
+        existentes, ativos = set(), {}
     else:
         if not a.login:
             raise SystemExit("Informe --login (usuário da equipe) ou FATURAS_SYNC_LOGIN.")
@@ -234,6 +239,11 @@ def main():
         prestadores = [p for p in portal.dados()["prestadores"] if p["ativo"]]
         docs = portal._req("/api/documentos?acao=lista&categoria=espelho&excluidos=1")["documentos"]
         existentes = {(d["prestador_id"], d["nome_original"]) for d in docs}
+        # ativos: para trocar o consolidado do mês (Bradesco com tributos) quando ele muda
+        ativos = collections.defaultdict(list)
+        for d in docs:
+            if not d.get("excluido_em"):
+                ativos[(d["prestador_id"], d["nome_original"])].append(d)
     idx = indice_pastas(prestadores)
     filtro = {sem_acento(x) for x in (a.prestador or [])}
 
@@ -251,9 +261,6 @@ def main():
         pid, pnome, medico = alvo
         if filtro and sem_acento(pnome) not in filtro:
             continue
-        # Bradesco: a competência sai da data do pagamento no PDF (só lê os que podem entrar).
-        if c.pop("ler_data", False) and c["competencia"] >= _mes_antes(a.desde):
-            data_pagamento_bradesco(c)
         if c["competencia"] < a.desde:
             continue
         c.update(prestador_id=pid, prestador=pnome, medico=medico, nome=nome_visivel(c, medico),
@@ -263,7 +270,13 @@ def main():
     if ignoradas:
         print("Pastas que não são prestador cadastrado (ignoradas): " + ", ".join(f"{k} ({v})" for k, v in sorted(ignoradas.items())))
 
-    novos = [c for c in fila if (c["prestador_id"], c["nome"]) not in existentes]
+    def ja_esta(c):
+        chave = (c["prestador_id"], c["nome"])
+        if c.get("substituivel") and ativos.get(chave):
+            # consolidado do mês: igual = fica; mudou = sobe o novo e exclui o anterior
+            return all(d.get("observacao", "") == c["observacao"] for d in ativos[chave])
+        return chave in existentes
+    novos = [c for c in fila if not ja_esta(c)]
     total = collections.defaultdict(lambda: [0, 0])
     for c in novos:
         total[c["convenio"]][0] += 1
@@ -288,24 +301,21 @@ def main():
         meta = {"categoria": "espelho", "prestador_id": c["prestador_id"], "convenio": c["convenio"],
                 "competencia": c["competencia"], "numero": c["numero"], "data_envio": c["data"] or "",
                 "tipo": c["tipo"], "medico": c["medico"], "nome": c["nome"],
-                "observacao": ("Pago em " + " e ".join([data_txt(c["data"])] + c["datas_extra"])) if c.get("datas_extra") else ""}
+                "observacao": c.get("observacao") or (("Pago em " + " e ".join([data_txt(c["data"])] + c["datas_extra"])) if c.get("datas_extra") else "")}
         try:
-            portal.enviar(meta, c["caminho"])
+            antigos = ativos.get((c["prestador_id"], c["nome"]), []) if c.get("substituivel") else []
+            portal.enviar(meta, c["caminho"])   # primeiro sobe o novo; só depois exclui o anterior
+            for d in antigos:
+                portal._req(f"/api/documentos?id={d['id']}", metodo="DELETE")
             existentes.add((c["prestador_id"], c["nome"]))
             enviados += 1
-            print(f"{linha}  -> anexado")
+            print(f"{linha}  -> {'SUBSTITUÍDO (' + str(len(antigos)) + ' anterior excluído)' if antigos else 'anexado'}")
         except Exception as e:
             print(f"{linha}  ! falhou ({c['origem']}): {e}")
             puladas += 1
     if not a.so_listar:
         print(f"\nAnexados: {enviados}. Já estavam: {len(fila) - len(novos)}. Pulados/falhas: {puladas}.")
 
-
-def _mes_antes(comp):
-    ano, mes = int(comp[:4]), int(comp[5:7]) - 1
-    if mes == 0:
-        ano, mes = ano - 1, 12
-    return f"{ano}-{mes:02d}"
 
 
 if __name__ == "__main__":

@@ -1349,14 +1349,18 @@
   }
   function gruposPacientes(linhas){
     const g = [];
+    const porChave = new Map();
     for (const l of linhas){
-      const chave = [l.convenio || '', l.medico || ''].join('|');
-      let x = g[g.length - 1];
-      if (!x || x.chave !== chave){ x = { chave, convenio: l.convenio, medico: l.medico, linhas: [] }; g.push(x); }
+      // Unimed: separa pela operadora (Unimed Macaé / Intercâmbio)
+      const conv = /^UNIMED$/i.test(l.convenio || '') && l.operadora ? l.operadora : l.convenio;
+      const chave = [conv || '', l.medico || ''].join('|');
+      let x = porChave.get(chave);
+      if (!x){ x = { chave, convenio: conv, medico: l.medico, linhas: [] }; porChave.set(chave, x); g.push(x); }
       x.linhas.push(l);
     }
     const peso = c => /INTERC/i.test(c || '') ? 1 : 0;   // Unimed: Macaé antes do Intercâmbio
-    return g.sort((a, b) => peso(a.convenio) - peso(b.convenio));
+    g.forEach(x => x.linhas.sort((a, b) => String(a.data || '').localeCompare(String(b.data || '')) || String(a.paciente || '').localeCompare(String(b.paciente || ''))));
+    return g.sort((a, b) => String(a.medico || '').localeCompare(String(b.medico || '')) || peso(a.convenio) - peso(b.convenio));
   }
   function htmlPacientes(linhas){
     if (!linhas || !linhas.length) return '<p class="folha-vazio">Nenhum paciente deste protocolo nas planilhas ainda.</p>';
