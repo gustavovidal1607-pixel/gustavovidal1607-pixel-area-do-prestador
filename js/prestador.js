@@ -73,8 +73,10 @@
   // Gustavo 09/12/2026: chamado com prazo de resposta (ex.: SulAmérica, até 14 dias) mostra "previsão de resposta"
   // com a data no lugar do "aguardando pagamento". O prazo vem na situação do chamado ("... resposta até dd/mm/aaaa").
   const prazoResposta = c => { const m = /resposta at[ée] (\d{2}\/\d{2}\/\d{4})/i.exec((c && c.situacao) || ''); return m ? m[1] : ''; };
+  // Willian 22/12/2026: chamado refeito = "2º chamado aberto" / "3º chamado aberto" (situação do JSON), com a data do novo.
+  const rotuloChamado = c => { const m = /^(\d+)\s*[ºo°]/i.exec((c && c.situacao) || ''); return m && Number(m[1]) > 1 ? `${m[1]}º chamado aberto` : 'Chamado aberto'; };
   const chamadoDaLinha = l => l.situacao === 'aguardando' && l.chamado && l.chamado.numero
-    ? { nome: `Chamado aberto nº ${l.chamado.numero}${prazoResposta(l.chamado) ? ` · previsão de resposta ${prazoResposta(l.chamado)}` : ''}`, classe: 'chamado' } : null;
+    ? { nome: `${rotuloChamado(l.chamado)} nº ${l.chamado.numero}${/^\d+\s*[ºo°]/.test(l.chamado.situacao || '') && l.chamado.aberto_em ? ` · ${dataBR(l.chamado.aberto_em)}` : ''}${prazoResposta(l.chamado) ? ` · previsão de resposta ${prazoResposta(l.chamado)}` : ''}`, classe: 'chamado' } : null;
   // Opção statusPlanilha (Gustavo 09/12/2026, OXIGENIO): "o status que está na planilha é o que tem que estar no
   // sistema". Cada STATUS vira uma situação (chave de SITUACOES); STATUS vazio/desconhecido = a situação calculada.
   //   RECEBIDO/PAGO = Pago · FATURADO/ENVIADO/AGUARDANDO = Aguardando pagamento · AGUARDANDO REPASSE = Aguardando repasse
@@ -919,7 +921,7 @@
       const lc = por.aguardando.find(l => chamadoDaLinha({ ...l, situacao: 'aguardando' }));
       if (lc){
         const c = lc.chamado;
-        out.push({ nome: `Chamado aberto nº ${c.numero}${c.aberto_em ? ` · ${dataBR(c.aberto_em)}` : ''}${prazoResposta(c) ? ` · previsão de resposta ${prazoResposta(c)}` : ''}`, classe: 'chamado' });
+        out.push({ nome: `${rotuloChamado(c)} nº ${c.numero}${c.aberto_em ? ` · ${dataBR(c.aberto_em)}` : ''}${prazoResposta(c) ? ` · previsão de resposta ${prazoResposta(c)}` : ''}`, classe: 'chamado' });
       } else {
         const prev = datas(por.aguardando, 'previsao').pop();
         out.push({ nome: `Aguardando pagamento${misto ? val(soma(por.aguardando, 'faturado')) : ''}${prev ? ` ${/^BRADESCO/i.test(g.convenio || '') ? 'até' : 'dia'} ${dataBR(prev)}` : ''}`, classe: 'aguardando' });
@@ -1018,7 +1020,7 @@
     const comChamado = linhas.find(l => l.chamado && l.chamado.numero);
     if (comChamado && linhas.some(l => l.situacao === 'aguardando')){
       const c = comChamado.chamado;
-      return { nome: `Chamado aberto nº ${c.numero}${c.aberto_em ? ` · ${dataBR(c.aberto_em)}` : ''}${prazoResposta(c) ? ` · previsão de resposta ${prazoResposta(c)}` : ''}`, classe: 'chamado' };
+      return { nome: `${rotuloChamado(c)} nº ${c.numero}${c.aberto_em ? ` · ${dataBR(c.aberto_em)}` : ''}${prazoResposta(c) ? ` · previsão de resposta ${prazoResposta(c)}` : ''}`, classe: 'chamado' };
     }
     if (!OPC().seloLoteRecurso){
       // como era antes de 26/11 (com o selo "Em análise para recurso" de quem tem atencaoEmAnalise)
