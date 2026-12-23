@@ -1642,29 +1642,7 @@
 
   // capas = anexa os PDFs dos protocolos da competência (só quando o prestador
   // pede para imprimir); abrir = abre numa aba para imprimir em vez de baixar.
-  // Compartilhar (Willian 23/12): manda SÓ o arquivo, com o nome certo, pelo
-  // menu do sistema (WhatsApp etc.), sem o link "blob:" que ia junto quando o
-  // PDF baixado/aberto era arrastado ou compartilhado do navegador.
-  async function compartilharArquivo(bytes, nome, tipo, status){
-    const arq = new File([bytes], nome, { type: tipo });
-    if (!(navigator.canShare && navigator.canShare({ files: [arq] }))) return false;
-    const enviar = () => navigator.share({ files: [arq], title: nome });
-    try { await enviar(); }
-    catch (e){
-      if (e && e.name === 'AbortError') return true;
-      // demorou para gerar e o navegador pede um clique novo
-      if (status){
-        status.textContent = `Pronto: ${nome} `;
-        const b = document.createElement('button');
-        b.type = 'button'; b.className = 'botao primario'; b.textContent = 'Compartilhar agora';
-        b.onclick = () => enviar().catch(() => {});
-        status.appendChild(b);
-      }
-    }
-    return true;
-  }
-
-  async function baixarResumo(r, medico, botao, status, { capas = false, abrir = false, prestadorId = null, compartilhar = false } = {}){
+  async function baixarResumo(r, medico, botao, status, { capas = false, abrir = false, prestadorId = null } = {}){
     if (botao) botao.disabled = true;
     const aviso = t => { if (status) status.textContent = t; };
     try {
@@ -1677,10 +1655,6 @@
       }
       const { bytes, paginas, falhas } = await gerarPdfResumo(r, aviso, protocolos);
       const nome = `RESUMO ${compBR(r.mes).replace('/', '-')} - ${r.prestador.nome}${medico && medico !== '-' ? ' - ' + medico : ''}${capas ? ' - COM CAPAS' : ''}.pdf`;
-      if (compartilhar && await compartilharArquivo(bytes, nome, 'application/pdf', status)){
-        if (status && !status.querySelector('button')) aviso(`Pronto: ${nome} (${paginas} página${paginas === 1 ? '' : 's'})`);
-        return;
-      }
       const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
       let aberto = null;
       if (abrir) aberto = window.open(url, '_blank');
@@ -1717,7 +1691,6 @@
         ${seletorMedico('f-med')}
         <button type="button" class="botao primario" id="btn-baixar-resumo" disabled>Baixar PDF</button>
         <button type="button" class="botao secundario" id="btn-capas-resumo" disabled title="Baixa o resumo com os protocolos de envio da competência atrás, para imprimir">Baixar com as capas</button>
-        <button type="button" class="botao secundario" id="btn-comp-resumo" disabled hidden title="Manda o PDF com as capas direto no WhatsApp (ou outro app), só o arquivo, sem link">Compartilhar com as capas</button>
       </div>`)}
       <div class="resumo-aba"><article class="folha" id="folha"><div class="carregando">Carregando…</div></article></div>
       <p class="resumo-status" id="r-status" aria-live="polite"></p>`;
@@ -1733,8 +1706,6 @@
     b.disabled = false; bc.disabled = false;
     b.onclick = () => baixarResumo(r, P.medico, b, $('#r-status'));
     bc.onclick = () => baixarResumo(r, P.medico, bc, $('#r-status'), { capas: true });
-    const bs = $('#btn-comp-resumo');
-    if (bs && navigator.canShare){ bs.hidden = false; bs.disabled = false; bs.onclick = () => baixarResumo(r, P.medico, bs, $('#r-status'), { capas: true, compartilhar: true }); }
   }
 
   // Equipe: resumo de um prestador numa tela por cima (com competência e médico).
@@ -1765,7 +1736,6 @@
         <div class="resumo-botoes">
           <button type="button" class="botao primario" id="r-baixar">Baixar PDF</button>
           <button type="button" class="botao secundario" id="r-capas">Baixar com as capas</button>
-          <button type="button" class="botao secundario" id="r-comp" hidden title="Manda o PDF com as capas direto no WhatsApp (ou outro app), só o arquivo, sem link">Compartilhar com as capas</button>
           <button type="button" class="botao fantasma" id="r-fechar">Fechar</button>
         </div>
         <p class="resumo-status" id="r-status" aria-live="polite"></p>
@@ -1775,7 +1745,6 @@
     $('#r-fechar').onclick = fecharResumo;
     botao.onclick = () => baixarResumo(r, medico, botao, $('#r-status'));
     $('#r-capas').onclick = () => baixarResumo(r, medico, $('#r-capas'), $('#r-status'), { capas: true, prestadorId });
-    if (navigator.canShare){ const rc = $('#r-comp'); rc.hidden = false; rc.onclick = () => baixarResumo(r, medico, rc, $('#r-status'), { capas: true, prestadorId, compartilhar: true }); }
     $('#r-comp').onchange = ev => abrirResumo(ev.target.value, prestadorId, false, medico);
     if ($('#r-med')) $('#r-med').onchange = ev => abrirResumo(comp, prestadorId, false, ev.target.value);
     tela.scrollTop = 0;
