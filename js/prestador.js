@@ -1645,6 +1645,20 @@
   async function baixarResumo(r, medico, botao, status, { capas = false, abrir = false, prestadorId = null } = {}){
     if (botao) botao.disabled = true;
     const aviso = t => { if (status) status.textContent = t; };
+    const nome = `RESUMO ${compBR(r.mes).replace('/', '-')} - ${r.prestador.nome}${medico && medico !== '-' ? ' - ' + medico : ''}${capas ? ' - COM CAPAS' : ''}.pdf`;
+    // Willian 23/12: salvar pela janela "Salvar como" (o arquivo vai direto para a
+    // pasta, sem passar pela lista de downloads do Chrome, que manda o link "blob:"
+    // junto quando o arquivo é arrastado/compartilhado no WhatsApp). A janela tem
+    // que abrir no clique, antes de montar o PDF. Sem suporte = download normal.
+    let destino = null;
+    if (!abrir && window.showSaveFilePicker){
+      try {
+        destino = await window.showSaveFilePicker({ suggestedName: nome, startIn: 'downloads', types: [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }] });
+      } catch (e){
+        if (e && e.name === 'AbortError'){ if (botao) botao.disabled = false; return; }
+        destino = null;
+      }
+    }
     try {
       let protocolos = [];
       if (capas){
@@ -1654,11 +1668,15 @@
         protocolos = docs.documentos.filter(d => d.competencia === r.mes && (!prestadorId || d.prestador_id === prestadorId)).sort(ordemProtocolo);
       }
       const { bytes, paginas, falhas } = await gerarPdfResumo(r, aviso, protocolos);
-      const nome = `RESUMO ${compBR(r.mes).replace('/', '-')} - ${r.prestador.nome}${medico && medico !== '-' ? ' - ' + medico : ''}${capas ? ' - COM CAPAS' : ''}.pdf`;
+      let salvo = false;
+      if (destino){
+        try { const w = await destino.createWritable(); await w.write(new Blob([bytes], { type: 'application/pdf' })); await w.close(); salvo = true; }
+        catch (e){ console.error(e); }
+      }
       const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
       let aberto = null;
       if (abrir) aberto = window.open(url, '_blank');
-      if (!aberto){
+      if (!aberto && !salvo){
         const a = document.createElement('a');
         a.href = url; a.download = nome;
         document.body.appendChild(a); a.click(); a.remove();
