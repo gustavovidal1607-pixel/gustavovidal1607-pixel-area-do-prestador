@@ -46,7 +46,7 @@ from importar_capas import Portal, sem_acento, LIMITE_PDF  # noqa: E402
 PASTA_BASE = os.environ.get("ESPELHOS_PASTA", "//faturasmed/Documents/CONTROLE DE PAGAMENTO")
 DESDE = os.environ.get("ESPELHOS_DESDE", "2026-07")
 
-NOME_CONVENIO = {"UNIMED": "Unimed", "BRADESCO SAÚDE": "Bradesco Saúde", "BRADESCO OPERADORA": "Bradesco Operadora",
+NOME_CONVENIO = {"AMIL": "Amil", "UNIMED": "Unimed", "BRADESCO SAÚDE": "Bradesco Saúde", "BRADESCO OPERADORA": "Bradesco Operadora",
                  "MEDISERVICE": "Mediservice", "SULAMÉRICA": "SulAmérica"}
 
 
@@ -89,12 +89,15 @@ def pastas_convenio(base, convenio):
 
 # Willian 23/11: só Analítico e Esboço de nota fiscal; o Sintético NÃO entra no portal.
 TIPOS_UNIMED = [("Analitico", "Analítico"), ("ESBOÇO DE NOTA FISCAL", "Esboço de nota fiscal")]
+# Willian 28/12: CORPO & MENTE só tem o Sintético na pasta (sem Analítico): para ela o Sintético entra.
+SINTETICO_ENTRA = {"CORPO & MENTE"}
 
 
 def espelhos_unimed(base):
     for pasta in pastas_convenio(base, "UNIMED"):
         raiz = os.path.join(base, "UNIMED", pasta)
-        for sub, tipo in TIPOS_UNIMED:
+        tipos = TIPOS_UNIMED + ([("Sintetico", "Sintético")] if sem_acento(pasta) in {sem_acento(x) for x in SINTETICO_ENTRA} else [])
+        for sub, tipo in tipos:
             p = subpasta(raiz, "ESPELHO DE PAGAMENTO", sub)
             for nome in pdfs(p):
                 m = re.match(r"(\d{2})-(\d{2}|\d{4})\b.*?\bSEQ\s*(\d+)", nome, re.I)
@@ -181,6 +184,22 @@ def espelhos_sulamerica(base):
                            "caminho": os.path.join(p0, sub, nome), "origem": f"SULAMÉRICA/{pasta}/{sub}/{nome}"}
 
 
+def espelhos_amil(base):
+    r"""AMIL\<P>\Demonstrativos\DEMONSTRATIVO DE PAGAMENTO MM-AAAA - PAGO dd-mm-aa - TITULO n.pdf
+    (SisAmil > Demonstrativo de Pagamento - TISS 4; MM-AAAA = mês de referência da Amil). Willian 28/12/2026."""
+    for pasta in pastas_convenio(base, "AMIL"):
+        p = subpasta(os.path.join(base, "AMIL", pasta), "Demonstrativos")
+        for nome in pdfs(p):
+            m = re.match(r"DEMONSTRATIVO DE PAGAMENTO (\d{2})-(\d{4}) - PAGO (\d{2})-(\d{2})-(\d{2,4})(?: - TITULO (\d+))?", nome, re.I)
+            if not m:
+                continue
+            aa = m.group(5) if len(m.group(5)) == 4 else "20" + m.group(5)
+            data = f"{aa}-{m.group(4)}-{m.group(3)}"
+            yield {"convenio": "AMIL", "pasta": pasta, "competencia": data[:7], "tipo": "Demonstrativo de pagamento",
+                   "numero": f"ref. {m.group(1)}-{m.group(2)}", "data": data,
+                   "caminho": os.path.join(p, nome), "origem": f"AMIL/{pasta}/{nome}"}
+
+
 # ---------------------------------------------------------------- prestador pela pasta
 
 def indice_pastas(prestadores):
@@ -199,7 +218,7 @@ def indice_pastas(prestadores):
 
 def nome_visivel(c, medico):
     partes = [NOME_CONVENIO.get(c["convenio"], c["convenio"].title()), c["tipo"]]
-    if c["convenio"] == "SULAMÉRICA":
+    if c["convenio"] in ("SULAMÉRICA", "AMIL"):
         partes.append(f"pago {data_txt(c['data'])}")
     else:
         partes.append(comp_br(c["competencia"]))
@@ -248,7 +267,7 @@ def main():
     filtro = {sem_acento(x) for x in (a.prestador or [])}
 
     candidatos = []
-    for fn in (espelhos_unimed, espelhos_bradesco, espelhos_mediservice, espelhos_sulamerica):
+    for fn in (espelhos_unimed, espelhos_bradesco, espelhos_mediservice, espelhos_sulamerica, espelhos_amil):
         candidatos.extend(fn(a.pasta))
 
     ignoradas = collections.Counter()
@@ -276,7 +295,11 @@ def main():
             # consolidado do mês: igual = fica; mudou = sobe o novo e exclui o anterior
             return all(d.get("observacao", "") == c["observacao"] for d in ativos[chave])
         return chave in existentes
-    novos = [c for c in fila if not ja_esta(c)]
+    vistos = set()   # a mesma data copiada em 2 pastas (ex. "2026-05-25 pagamento (2026-12-10 1815)") sobe uma vez só
+    novos = []
+    for c in fila:
+        if not ja_esta(c) and (c["prestador_id"], c["nome"]) not in vistos:
+            vistos.add((c["prestador_id"], c["nome"])); novos.append(c)
     total = collections.defaultdict(lambda: [0, 0])
     for c in novos:
         total[c["convenio"]][0] += 1
