@@ -1407,9 +1407,28 @@
     if (!linhas || !linhas.length){ tx('Nenhum paciente deste protocolo nas planilhas ainda.', M, y, { c: CINZA, tam: 9 }); return; }
     const tot = { f: 0, r: 0, g: 0 };
     let medAnt = null, primeiro = true;
-    for (const gr of gruposPacientes(linhas, prestadorNome)){
+    const grupos = gruposPacientes(linhas, prestadorNome);
+    // Willian 29/12: protocolo da clínica com mais de um médico (ex. Angiomed Unimed) = UM protocolo
+    // e UMA LISTAGEM POR MÉDICO executante: cada uma com o nome do médico no topo e o total dela.
+    const variosMed = !d.medico && new Set(grupos.map(g => g.medico || '')).size > 1;
+    const totMed = { f: 0, r: 0, g: 0 };
+    const barraTotal = (rot, v) => {
+      if (y < 50) nova();
+      pg.drawRectangle({ x: M, y: y - 7, width: W - 2 * M, height: 20, color: TINTA });
+      tx(rot, M + 8, y, { f: negrito, tam: 9, c: BRANCO });
+      tx(dinheiro(v.f), C.fat, y, { f: negrito, tam: 8.5, c: BRANCO, dir: true });
+      tx(dinheiro(v.r), C.rec, y, { f: negrito, tam: 8.5, c: BRANCO, dir: true });
+      tx(dinheiro(v.g), C.glo, y, { f: negrito, tam: 8.5, c: BRANCO, dir: true });
+      y -= 28;
+    };
+    for (const gr of grupos){
       // Willian 22/12: cada médico começa em página nova; grupo que passa de página repete o título; subtotal por grupo
-      if ((!primeiro && (gr.medico || '') !== medAnt) || y < 90) nova();
+      const trocou = !primeiro && (gr.medico || '') !== medAnt;
+      if (variosMed && trocou){ barraTotal(`TOTAL ${medAnt}`, totMed); totMed.f = totMed.r = totMed.g = 0; }
+      if (trocou || y < 90) nova();
+      if (variosMed && (primeiro || trocou)){
+        tx(caber(`LISTAGEM DE ATENDIMENTOS · ${gr.medico || 'SEM MÉDICO'}`, negrito, 11, W - 2 * M), M + 4, y, { f: negrito, tam: 11, c: TINTA }); y -= 18;
+      }
       primeiro = false; medAnt = gr.medico || '';
       const nomeGr = [gr.convenio, gr.medico].filter(Boolean).join(' · ');
       const tituloGr = cont => { tx(caber(nomeGr + (cont ? ' (continuação)' : ''), negrito, 8.5, W - 2 * M), M + 4, y, { f: negrito, tam: 8.5, c: AZUL }); y -= 13; };
@@ -1419,6 +1438,7 @@
         if (y < 50){ nova(); tituloGr(true); }
         sub.f += +l.faturado || 0; sub.r += +l.recebido || 0; sub.g += Math.max(+l.glosado || 0, 0); sub.n++;
         tot.f += +l.faturado || 0; tot.r += +l.recebido || 0; tot.g += Math.max(+l.glosado || 0, 0);
+        totMed.f += +l.faturado || 0; totMed.r += +l.recebido || 0; totMed.g += Math.max(+l.glosado || 0, 0);
         tx(l.data ? dataBR(l.data) : '', C.data, y);
         tx(caber(l.paciente || '', fonte, 8, C.guia - C.pac - 6), C.pac, y);
         tx(caber(l.guia || l.senha || '', fonte, 8, C.proc - C.guia - 6), C.guia, y);
@@ -1438,12 +1458,8 @@
       if (sub.g) tx(dinheiro(sub.g), C.glo, y, { f: negrito, dir: true });
       y -= 24;
     }
-    if (y < 50) nova();
-    pg.drawRectangle({ x: M, y: y - 7, width: W - 2 * M, height: 20, color: TINTA });
-    tx('TOTAL', M + 8, y, { f: negrito, tam: 9, c: BRANCO });
-    tx(dinheiro(tot.f), C.fat, y, { f: negrito, tam: 8.5, c: BRANCO, dir: true });
-    tx(dinheiro(tot.r), C.rec, y, { f: negrito, tam: 8.5, c: BRANCO, dir: true });
-    tx(dinheiro(tot.g), C.glo, y, { f: negrito, tam: 8.5, c: BRANCO, dir: true });
+    if (variosMed){ barraTotal(`TOTAL ${medAnt}`, totMed); barraTotal('TOTAL DO PROTOCOLO', tot); return; }
+    barraTotal('TOTAL', tot);
   }
   async function pdfProtocoloComPacientes(d, botao){
     if (botao) botao.disabled = true;
