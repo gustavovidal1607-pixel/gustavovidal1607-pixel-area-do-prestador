@@ -1673,6 +1673,28 @@
         try { const w = await destino.createWritable(); await w.write(new Blob([bytes], { type: 'application/pdf' })); await w.close(); salvo = true; }
         catch (e){ console.error(e); }
       }
+      // Willian 29/12: no celular (sem "Salvar como") o download virava blob: e o
+      // link ia junto ao compartilhar. Lá o botão abre o compartilhar do sistema
+      // com SÓ o arquivo (WhatsApp mostra só o nome; o menu também tem "Salvar").
+      if (!abrir && !salvo && !window.showSaveFilePicker){
+        const arq = new File([bytes], nome, { type: 'application/pdf' });
+        if (navigator.canShare && navigator.canShare({ files: [arq] })){
+          const enviar = () => navigator.share({ files: [arq] });
+          try { await enviar(); aviso(`Pronto: ${nome} (${paginas} página${paginas === 1 ? '' : 's'})`); return; }
+          catch (e){
+            if (e && e.name === 'AbortError'){ aviso(''); return; }
+            // demorou para montar e o navegador pede um toque novo
+            if (status){
+              status.textContent = `Pronto: ${nome} `;
+              const bt = document.createElement('button');
+              bt.type = 'button'; bt.className = 'botao primario'; bt.textContent = 'Compartilhar';
+              bt.onclick = () => enviar().then(() => { bt.remove(); }).catch(() => {});
+              status.appendChild(bt);
+              return;
+            }
+          }
+        }
+      }
       const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
       let aberto = null;
       if (abrir) aberto = window.open(url, '_blank');
