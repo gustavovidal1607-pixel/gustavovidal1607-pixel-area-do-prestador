@@ -1644,7 +1644,17 @@
   // pede para imprimir); abrir = abre numa aba para imprimir em vez de baixar.
   async function baixarResumo(r, medico, botao, status, { capas = false, abrir = false, prestadorId = null } = {}){
     if (botao) botao.disabled = true;
-    const aviso = t => { if (status) status.textContent = t; };
+    // celular (sem "Salvar como"): caixa fixa na tela, porque o status fica lá
+    // embaixo da folha e não se vê (Willian 29/12: "clico e não abre nada")
+    const celular = !abrir && !window.showSaveFilePicker && !!navigator.canShare;
+    let caixaCel = null;
+    if (celular){
+      caixaCel = document.createElement('div');
+      caixaCel.style.cssText = 'position:fixed;left:12px;right:12px;bottom:16px;z-index:9999;background:#fff;border:1px solid #c9d3e0;border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.25);padding:14px;font-size:15px;text-align:center';
+      caixaCel.textContent = 'Montando o PDF…';
+      document.body.appendChild(caixaCel);
+    }
+    const aviso = t => { if (status) status.textContent = t; if (caixaCel && t) caixaCel.textContent = t; };
     const nome = `RESUMO ${compBR(r.mes).replace('/', '-')} - ${r.prestador.nome}${medico && medico !== '-' ? ' - ' + medico : ''}${capas ? ' - COM CAPAS' : ''}.pdf`;
     // Willian 23/12: salvar pela janela "Salvar como" (o arquivo vai direto para a
     // pasta, sem passar pela lista de downloads do Chrome, que manda o link "blob:"
@@ -1673,27 +1683,24 @@
         try { const w = await destino.createWritable(); await w.write(new Blob([bytes], { type: 'application/pdf' })); await w.close(); salvo = true; }
         catch (e){ console.error(e); }
       }
-      // Willian 29/12: no celular (sem "Salvar como") o download virava blob: e o
-      // link ia junto ao compartilhar. Lá o botão abre o compartilhar do sistema
-      // com SÓ o arquivo (WhatsApp mostra só o nome; o menu também tem "Salvar").
-      if (!abrir && !salvo && !window.showSaveFilePicker){
+      // Willian 29/12: no celular o download virava página blob: e o compartilhar
+      // do navegador mandava o link junto. Lá o PDF pronto ganha o botão
+      // "Compartilhar", que manda SÓ o arquivo (WhatsApp mostra só o nome).
+      if (caixaCel){
         const arq = new File([bytes], nome, { type: 'application/pdf' });
-        if (navigator.canShare && navigator.canShare({ files: [arq] })){
-          const enviar = () => navigator.share({ files: [arq] });
-          try { await enviar(); aviso(`Pronto: ${nome} (${paginas} página${paginas === 1 ? '' : 's'})`); return; }
-          catch (e){
-            if (e && e.name === 'AbortError'){ aviso(''); return; }
-            // demorou para montar e o navegador pede um toque novo
-            if (status){
-              status.textContent = `Pronto: ${nome} `;
-              const bt = document.createElement('button');
-              bt.type = 'button'; bt.className = 'botao primario'; bt.textContent = 'Compartilhar';
-              bt.onclick = () => enviar().then(() => { bt.remove(); }).catch(() => {});
-              status.appendChild(bt);
-              return;
-            }
-          }
+        if (navigator.canShare({ files: [arq] })){
+          caixaCel.innerHTML = '';
+          const t = document.createElement('div'); t.style.marginBottom = '10px'; t.textContent = `Pronto: ${nome}`;
+          const bt = document.createElement('button'); bt.type = 'button'; bt.className = 'botao primario'; bt.textContent = 'Compartilhar'; bt.style.marginRight = '8px';
+          const bf = document.createElement('button'); bf.type = 'button'; bf.className = 'botao fantasma'; bf.textContent = 'Fechar';
+          bt.onclick = () => navigator.share({ files: [arq] }).then(() => caixaCel.remove()).catch(e => { if (!e || e.name !== 'AbortError') CF().aviso('Não deu para compartilhar: ' + ((e && e.message) || ''), true); });
+          bf.onclick = () => caixaCel.remove();
+          caixaCel.append(t, bt, bf);
+          caixaCel = null;
+          if (status) status.textContent = `Pronto: ${nome}`;
+          return;
         }
+        caixaCel.remove(); caixaCel = null;
       }
       const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
       let aberto = null;
@@ -1710,7 +1717,7 @@
       console.error(e);
       if (status) status.textContent = '';
       CF().aviso(e.message || 'Não deu para gerar o PDF.', true);
-    } finally { if (botao) botao.disabled = false; }
+    } finally { if (botao) botao.disabled = false; if (caixaCel) caixaCel.remove(); }
   }
 
   // Aba "Resumo" do prestador.
