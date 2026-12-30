@@ -1615,7 +1615,7 @@
   // s = { n_pagos, n_aguardando, tudo_glosado, pago_de, data_pagamento, previsao }
   const ddmm = iso => iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : '';
   function situacaoGrupo(convenio, s){
-    if (s.situacao_fixa) return { partes: [s.situacao_fixa], classe: 'aguardando' };   // REPASSE HOSPITAL (Nilberto, Willian 30/12)
+    if (s.situacao_fixa) return { partes: [s.situacao_fixa], classe: s.situacao_classe || 'aguardando' };   // REPASSE HOSPITAL (Nilberto, Willian 30/12)
     const aguarda = s.previsao ? `${/^BRADESCO/i.test(convenio || '') ? 'até' : 'dia'} ${dataBR(s.previsao)}` : '(sem data)';
     const ate = s.data_pagamento;
     if (!s.n_aguardando){
@@ -1775,6 +1775,7 @@
           </div>
         </header>
         ${(blocosResumo(r) || [{ titulo: null, r }]).map(bl => corpoFolha(bl.r, bl.titulo)).join('')}
+        ${cirurgiasResumoHtml(r)}
         <p class="folha-nota">${h(NOTA_RESUMO)}</p>
         <footer class="folha-rodape">${h(RODAPE_EMPRESA)}<br>gerado em ${h(CF().quandoBR(gerado))}</footer>`;
   }
@@ -1984,6 +1985,43 @@
     } finally { URL.revokeObjectURL(url); }
   }
 
+  // Tabela "Cirurgias do mês" no Resumo (Willian 30/12/2026, piloto NILBERTO): r.cirurgias_mes (api acao=resumo), uma linha por código.
+  const hospCurto = x => String(x || '').replace(/^Hospital /, '');
+  const sitCirTxt = l => l.situacao.charAt(0) + l.situacao.slice(1).toLowerCase();
+  const statusCirTxt = l => [l.status_fat, l.detalhe, l.lote && !String(l.detalhe || '').includes(l.lote) ? `Lote ${l.lote}` : '', l.guia ? `Guia ${l.guia}` : ''].filter(Boolean);
+  const somaCirR = ls => ls.reduce((t, l) => { t.fat += l.faturado || 0; t.rec += l.recebido || 0; t.rep += l.situacao === 'REPASSE' ? (l.repasse_valor || 0) : 0; return t; }, { fat: 0, rec: 0, rep: 0 });
+  // Willian 30/12/2026: primeiro o bloco das cirurgias (faturadas, recebidas, aguardando, pendentes, sem direito, particular) com subtotal;
+  // depois, à parte, o bloco "Repasses" (situação REPASSE) com o subtotal do repasse.
+  function cirurgiasResumoHtml(r){
+    const ls = r.cirurgias_mes;
+    if (!ls || !ls.length) return '';
+    const tabela = (lista, ehRepasse) => {
+      if (!lista.length) return '';
+      const t = somaCirR(lista);
+      return `
+          <div class="folha-rolagem">
+          <table class="folha-tabela tabela-cirurgias-resumo">
+            <thead><tr><th>Data</th><th>Hospital</th><th>Paciente</th><th>Convênio</th><th>Código</th><th>Procedimento</th><th>Função</th><th>Situação</th><th>Status do faturamento / motivo</th><th class="num">Faturado</th><th class="num">Recebido</th><th class="num">Repasse</th></tr></thead>
+            <tbody>${lista.map((l, i) => {
+              const nova = i === 0 || lista[i - 1].cirurgia_id !== l.cirurgia_id;
+              return `<tr${nova ? '' : ' class="cir-cont"'}><td>${nova ? dataBR(l.data) : ''}</td><td>${nova ? h(l.hospital || '') : ''}</td><td>${nova ? h(l.paciente || '') : ''}</td><td>${nova ? h(nomeConvCir(l.convenio)) : ''}</td>`
+                + `<td>${h(l.codigo || '—')}</td><td>${h(l.procedimento || '')}</td><td>${nova ? h(l.funcao || '') : ''}</td><td>${h(sitCirTxt(l))}</td><td>${statusCirTxt(l).map(x => h(x)).join('<br>')}</td>`
+                + `<td class="num">${l.faturado >= 0.005 ? dinheiro(l.faturado) : '—'}</td><td class="num">${l.recebido >= 0.005 ? dinheiro(l.recebido) : '—'}</td>`
+                + `<td class="num">${l.situacao === 'REPASSE' && l.repasse_valor !== null && l.repasse_valor !== undefined ? dinheiro(l.repasse_valor) : '—'}</td></tr>`;
+            }).join('')}</tbody>
+            <tfoot><tr class="subtotal"><td colspan="9">${ehRepasse ? 'Subtotal do repasse' : 'Subtotal'}</td><td class="num">${ehRepasse ? '' : dinheiro(t.fat)}</td><td class="num">${ehRepasse ? '' : dinheiro(t.rec)}</td><td class="num">${ehRepasse ? dinheiro(t.rep) : ''}</td></tr></tfoot>
+          </table>
+          </div>`;
+    };
+    const demais = ls.filter(l => l.situacao !== 'REPASSE'), rep = ls.filter(l => l.situacao === 'REPASSE');
+    return `
+        <section class="folha-conv">
+          <h2>Cirurgias do mês</h2>
+          ${tabela(demais, false)}
+          ${rep.length ? `<h2 class="cir-sub-h">Repasses</h2>${tabela(rep, true)}` : ''}
+        </section>`;
+  }
+
   async function gerarPdfResumo(r, aviso, protocolos = []){
     aviso('Preparando o PDF…');
     await carregarPdfLib();
@@ -2112,7 +2150,7 @@
     const caber = (s, f, tam, w) => { s = String(s); if (larg(s, f, tam) <= w) return s; while (s.length > 1 && larg(s + '…', f, tam) > w) s = s.slice(0, -1); return s + '…'; };
     // situação: uma linha; se não couber (pago + aguardando), duas linhas menores
     const desenharSituacao = g => {
-      const sg = situacaoGrupo(g.convenio, g), corSit = sg.classe === 'pago' ? VERDE : TINTA;
+      const sg = situacaoGrupo(g.convenio, g), corSit = sg.classe === 'pago' ? VERDE : sg.classe === 'vermelho' ? cor('#B3261E') : TINTA;
       const umaLinha = sg.partes.join(' · ');
       if (larg(umaLinha, fonte, 8.5) <= xFim - xSit){
         if (sg.partes.length > 1){
@@ -2150,7 +2188,7 @@
           valoresLinha(g);
           desenharSituacao(g);
           if (false){
-          const sg = situacaoGrupo(g.convenio, g), corSit = sg.classe === 'pago' ? VERDE : TINTA;
+          const sg = situacaoGrupo(g.convenio, g), corSit = sg.classe === 'pago' ? VERDE : sg.classe === 'vermelho' ? cor('#B3261E') : TINTA;
           const umaLinha = sg.partes.join(' · ');
           if (larg(umaLinha, fonte, 8.5) <= xFim - xSit){
             if (sg.partes.length > 1){  // parte paga em verde, o resto normal
@@ -2209,6 +2247,59 @@
     }
     };
     for (const bl of (blocosResumo(r) || [{ titulo: null, r }])) desenharBloco(bl.r, bl.titulo);
+    }
+    // Seção "Cirurgias do mês" (Willian 30/12/2026, piloto NILBERTO): depois do resumo geral e por médico, antes das capas.
+    // Bloco 1 = cirurgias (com subtotal); bloco 2 = "Repasses" (situação REPASSE) com o subtotal do repasse.
+    if (!r.procedimentos && r.cirurgias_mes && r.cirurgias_mes.length){
+      const todas = r.cirurgias_mes;
+      novaPagina(false);
+      const faixa = titulo => {
+        espaco(22 + 34 + 19 * 3);
+        pagina.drawRectangle({ x: M, y: y - 16, width: W - 2 * M, height: 22, color: CLARO });
+        pagina.drawRectangle({ x: M, y: y - 16, width: 4, height: 22, color: AZUL });
+        texto(titulo, M + 12, y - 9, { f: negrito, tam: 11 });
+        y -= 40;
+      };
+      const cx = { data: M + 6, hosp: 86, pac: 134, conv: 226, cod: 280, proc: 316, func: 398, sit: 438, st: 524, fat: 684, rec: 742, rep: W - M - 6 };
+      const cabC = () => {
+        pagina.drawRectangle({ x: M, y: y - 9, width: W - 2 * M, height: 26, color: CLARO });
+        [['DATA', 'data'], ['HOSPITAL', 'hosp'], ['PACIENTE', 'pac'], ['CONVÊNIO', 'conv'], ['CÓDIGO', 'cod'], ['PROCEDIMENTO', 'proc'], ['FUNÇÃO', 'func'], ['SITUAÇÃO', 'sit'], ['STATUS / MOTIVO', 'st']]
+          .forEach(([rot, k]) => texto(rot, cx[k], y, { f: negrito, tam: 6.5, c: CINZA }));
+        [['FATURADO', 'fat'], ['RECEBIDO', 'rec'], ['REPASSE', 'rep']].forEach(([rot, k]) => texto(rot, cx[k], y, { f: negrito, tam: 6.5, c: CINZA, alinhar: 'dir' }));
+        y -= 25;
+      };
+      const bloco = (ls, ehRepasse) => {
+        if (!ls.length) return;
+        cabC();
+        ls.forEach((l, i) => {
+          if (y - 16 < 70){ novaPagina(false); cabC(); }
+          const nova = i === 0 || ls[i - 1].cirurgia_id !== l.cirurgia_id;
+          const T = (s, k, prox, o = {}) => texto(caberP(s, o.f || fonte, 7, prox - cx[k] - 4), cx[k], y, { tam: 7, ...o });
+          if (nova){
+            T(dataBR(l.data), 'data', cx.hosp); T(hospCurto(l.hospital), 'hosp', cx.pac); T(l.paciente || '', 'pac', cx.conv, { f: negrito });
+            T(nomeConvCir(l.convenio), 'conv', cx.cod); T(l.funcao || '', 'func', cx.sit);
+          }
+          T(l.codigo || '—', 'cod', cx.proc); T(l.procedimento || '', 'proc', cx.func);
+          const cs = { 'FATURADO': VERDE, 'RECEBIDO': VERDE, 'SEM DIREITO AO AUXÍLIO': cor('#B3261E'), 'PENDENTE DE FATURAMENTO': cor('#9A4D0C') }[l.situacao] || TINTA;
+          T(sitCirTxt(l), 'sit', cx.st, { c: cs, f: negrito });
+          T(statusCirTxt(l).join(' · '), 'st', cx.fat - 50);
+          if (l.faturado >= 0.005) texto(dinheiro(l.faturado), cx.fat, y, { tam: 7, alinhar: 'dir' });
+          if (l.recebido >= 0.005) texto(dinheiro(l.recebido), cx.rec, y, { tam: 7, alinhar: 'dir' });
+          if (l.situacao === 'REPASSE' && l.repasse_valor !== null && l.repasse_valor !== undefined) texto(dinheiro(l.repasse_valor), cx.rep, y, { tam: 7, alinhar: 'dir' });
+          y -= 5; pagina.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.4, color: LINHA }); y -= 10;
+        });
+        espaco(30);
+        const t = somaCirR(ls);
+        pagina.drawRectangle({ x: M, y: y - 6, width: W - 2 * M, height: 18, color: FINA });
+        texto(ehRepasse ? 'Subtotal do repasse' : 'Subtotal', cx.proc, y, { f: negrito, tam: 8.5 });
+        if (ehRepasse) texto(dinheiro(t.rep), cx.rep, y, { f: negrito, tam: 8.5, alinhar: 'dir' });
+        else { texto(dinheiro(t.fat), cx.fat, y, { f: negrito, tam: 8.5, alinhar: 'dir' }); texto(dinheiro(t.rec), cx.rec, y, { f: negrito, tam: 8.5, alinhar: 'dir' }); }
+        y -= 34;
+      };
+      faixa('CIRURGIAS DO MÊS');
+      bloco(todas.filter(l => l.situacao !== 'REPASSE'), false);
+      const repL = todas.filter(l => l.situacao === 'REPASSE');
+      if (repL.length){ faixa('REPASSES'); bloco(repL, true); }
     }
     espaco(30);
     // nota em até duas linhas

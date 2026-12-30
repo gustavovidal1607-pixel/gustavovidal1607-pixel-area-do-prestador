@@ -13,6 +13,10 @@
 
 const L = require('./_lib');
 
+const SITUACOES_SOBREPOSTAS = [
+  { prestador: 'NILBERTO SIQUEIRA', convenio: 'SULAMERICA', competencia: '2026-10', texto: 'Prazo vencido - Aberto chamado na Operadora.' },
+];
+
 module.exports = L.rota(async (req, res) => {
   const u = await L.exigirUsuario(req, res, ['prestador', 'faturas']);
   if (!u) return;
@@ -352,6 +356,13 @@ module.exports = L.rota(async (req, res) => {
         GROUP BY COALESCE(medico, ''), convenio, tipo
         ORDER BY COALESCE(medico, '') = '', 1, convenio, CASE tipo WHEN 'CONSULTA' THEN 1 WHEN 'SADT' THEN 2 WHEN 'HONORÁRIO' THEN 3 ELSE 4 END, tipo`,
       [prestadorId, mes, soTipos]) : [];
+    // Sobreposição de situação por prestador + convênio + competência (Willian 30/12/2026): NILBERTO / SulAmérica / 10-2026 = prazo vencido com
+    // chamado aberto na operadora (a Área só tem o mecanismo de chamados do Bradesco; este vale só para esse caso). Todos os tipos de lote do convênio.
+    const semAc = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+    for (const o of SITUACOES_SOBREPOSTAS){
+      if (semAc(prestador.nome) !== o.prestador || mes !== o.competencia) continue;
+      grupos.forEach(g => { if (semAc(g.convenio).startsWith(o.convenio)){ g.situacao_fixa = o.texto; g.situacao_classe = 'vermelho'; } });
+    }
     // Linha "REPASSE HOSPITAL" (Willian 30/12/2026, piloto NILBERTO): por competência (mês da cirurgia), as cirurgias em REPASSE com o valor
     // calculado entram como um convênio a mais (honorário/GIH), "AGUARDANDO REPASSE DO HOSPITAL", sem data prevista e sem listar pacientes.
     if (!medico){
@@ -424,7 +435,16 @@ module.exports = L.rota(async (req, res) => {
       Object.values(situacao).forEach(x => { delete x._parte; });
       procedimentos = { ordem: L.PROCEDIMENTOS_GUIA[regraProc].ordem, linhas: rp.linhas, situacao };
     }
-    return L.responder(res, 200, { prestador, mes, grupos, por_convenio, por_medico, por_medico_conv, procedimentos, gerado_em: new Date().toISOString(), ...infoMedico });
+    // Tabela "Cirurgias do mês" no Resumo (Willian 30/12/2026, piloto NILBERTO): linhas da competência (mês da cirurgia), uma por código.
+    let cirurgias_mes = null;
+    if (!medico){
+      const cm = await db.query(
+        `SELECT to_char(data, 'YYYY-MM-DD') AS data, hora, hospital, paciente, convenio, codigo, procedimento, funcao, situacao, status_fat, detalhe,
+                lote, guia, faturado::float8 AS faturado, recebido::float8 AS recebido, repasse_valor::float8 AS repasse_valor, cirurgia_id, ordem
+           FROM cirurgias WHERE prestador_id = $1 AND to_char(data, 'YYYY-MM') = $2 ORDER BY data, hora NULLS LAST, cirurgia_id, ordem, id`, [prestadorId, mes]);
+      if (cm.length) cirurgias_mes = cm;
+    }
+    return L.responder(res, 200, { prestador, mes, grupos, por_convenio, por_medico, por_medico_conv, procedimentos, cirurgias_mes, gerado_em: new Date().toISOString(), ...infoMedico });
   }
 
   return L.responder(res, 400, { erro: 'Ação desconhecida.' });
