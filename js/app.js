@@ -211,9 +211,9 @@
     if (usuario.perfil === 'prestador' && (usuario.abas_extras || []).includes('lancamentos')){
       abas.splice(abas.findIndex(a => a[0] === 'faturas') + 1, 0, ['lancamentos', 'Lançamentos']);
     }
-    // Aba Cirurgias (Willian 30/12/2026): só quem tem cirurgias de hospital na planilha (NILBERTO).
+    // Aba Controle de Cirurgias (Willian 30/12/2026, piloto NILBERTO): só quem tem cirurgias de hospital na planilha (NILBERTO).
     if (usuario.perfil === 'prestador' && (usuario.abas_extras || []).includes('cirurgias')){
-      abas.splice(abas.findIndex(a => a[0] === 'faturas') + 1, 0, ['cirurgias', 'Cirurgias']);
+      abas.splice(abas.findIndex(a => a[0] === 'resumo') + 1, 0, ['cirurgias', 'Controle de Cirurgias']);
     }
     estado.aba = abas[0][0];
     const nav = $('#topo-abas');

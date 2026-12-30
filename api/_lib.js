@@ -537,6 +537,10 @@ function prepararBanco(){
       data_pagamento DATE
     )`);
     await db.query(`CREATE INDEX IF NOT EXISTS cirurgias_por_prestador ON cirurgias (prestador_id, data)`);
+    // Valor do REPASSE calculado pela tabela do convênio (Willian 30/12/2026): valor, tabela usada e nota do cálculo.
+    await db.query(`ALTER TABLE cirurgias ADD COLUMN IF NOT EXISTS repasse_valor NUMERIC(14,2)`);
+    await db.query(`ALTER TABLE cirurgias ADD COLUMN IF NOT EXISTS repasse_tabela TEXT`);
+    await db.query(`ALTER TABLE cirurgias ADD COLUMN IF NOT EXISTS repasse_nota TEXT`);
     await db.query(`CREATE TABLE IF NOT EXISTS sincronizacoes (
       prestador_id INT NOT NULL REFERENCES prestadores(id) ON DELETE CASCADE,
       convenio TEXT NOT NULL,

@@ -194,7 +194,7 @@ module.exports = L.rota(async (req, res) => {
     const linhas = await db.query(
       `SELECT to_char(data, 'YYYY-MM-DD') AS data, hora, hospital, paciente, convenio, procedimento, funcao, cirurgiao, situacao,
               status_fat, detalhe, lote, guia, faturado::float8 AS faturado, recebido::float8 AS recebido, glosado::float8 AS glosado,
-              to_char(data_pagamento, 'YYYY-MM-DD') AS data_pagamento
+              to_char(data_pagamento, 'YYYY-MM-DD') AS data_pagamento, repasse_valor::float8 AS repasse_valor, repasse_tabela, repasse_nota
          FROM cirurgias WHERE prestador_id = $1
         ORDER BY data DESC, hora DESC NULLS LAST, paciente, id`,
       [prestadorId]

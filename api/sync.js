@@ -73,11 +73,11 @@ module.exports = L.rota(async (req, res) => {
     await db.transacao([
       [`DELETE FROM cirurgias WHERE prestador_id = $1`, [prestador.id]],
       [`INSERT INTO cirurgias (prestador_id, data, hora, hospital, paciente, convenio, procedimento, funcao, cirurgiao, situacao, status_fat, detalhe, lote, guia,
-                               faturado, recebido, glosado, data_pagamento)
+                               faturado, recebido, glosado, data_pagamento, repasse_valor, repasse_tabela, repasse_nota)
         SELECT $1, data, hora, hospital, paciente, convenio, procedimento, funcao, cirurgiao, situacao, status_fat, detalhe, lote, guia,
-               COALESCE(faturado, 0), COALESCE(recebido, 0), COALESCE(glosado, 0), data_pagamento
+               COALESCE(faturado, 0), COALESCE(recebido, 0), COALESCE(glosado, 0), data_pagamento, repasse_valor, repasse_tabela, repasse_nota
           FROM json_to_recordset($2::json) AS x(data date, hora text, hospital text, paciente text, convenio text, procedimento text, funcao text,
-               cirurgiao text, situacao text, status_fat text, detalhe text, lote text, guia text, faturado numeric, recebido numeric, glosado numeric, data_pagamento date)`,
+               cirurgiao text, situacao text, status_fat text, detalhe text, lote text, guia text, faturado numeric, recebido numeric, glosado numeric, data_pagamento date, repasse_valor numeric, repasse_tabela text, repasse_nota text)`,
         [prestador.id, JSON.stringify(lista)]],
       [`INSERT INTO sincronizacoes (prestador_id, convenio, linhas, arquivo, arquivo_modificado, quando)
         VALUES ($1, 'CIRURGIAS', $2, $3, NULL, now())
@@ -302,6 +302,7 @@ function normalizarCirurgias(lista){
       procedimento: texto(x.procedimento, 300), funcao: texto(x.funcao, 40), cirurgiao: texto(x.cirurgiao, 120), situacao,
       status_fat: texto(x.status_fat, 200), detalhe: texto(x.detalhe, 400), lote: texto(x.lote, 120), guia: texto(x.guia, 120),
       faturado: numero(x.faturado) || 0, recebido: numero(x.recebido) || 0, glosado: numero(x.glosado) || 0, data_pagamento: data(x.data_pagamento),
+      repasse_valor: numero(x.repasse_valor), repasse_tabela: texto(x.repasse_tabela, 80), repasse_nota: texto(x.repasse_nota, 600),
     });
   }
   return saida;

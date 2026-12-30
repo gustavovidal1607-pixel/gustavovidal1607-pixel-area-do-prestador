@@ -212,7 +212,7 @@
   function novoEstado(){
     return { usuario: CF().estado.usuario.id, painel: null, atualizado: null, comp: null, convenio: '', faturas: {}, filtroSit: '', busca: '', docs: {},
       medico: '', medicos: [], semMedico: false, aba: 'painel', abertos: new Set(), fechados: new Set(), tipo: '', porTipo: [],
-      recursos: null, lanc: null, lancAbertos: new Set(), cir: null, cirAbertos: null, cirSit: '', cirConv: '' };
+      recursos: null, lanc: null, lancAbertos: new Set(), cir: null, cirAbertos: null, cirSit: '', cirConv: '', cirHosp: '' };
   }
 
   // ================================================================ PORTAL DO PRESTADOR
@@ -1258,28 +1258,41 @@
     };
   }
 
-  // ---------------------------------------------------------------- cirurgias (Willian 30/12/2026, só NILBERTO)
+  // ---------------------------------------------------------------- Controle de Cirurgias (Willian 30/12/2026, piloto só NILBERTO)
   // Cirurgias dos hospitais com a situação: PENDENTE DE FATURAMENTO (credenciado, aguardando faturar), REPASSE (não
-  // credenciado / o hospital paga) e FATURADO (com o status do faturamento). Dados do sync/cirurgias_nilberto.py.
+  // credenciado / o hospital paga; com o VALOR calculado pela tabela do convênio) e FATURADO (com o status do faturamento).
+  // Dados do sync/cirurgias_nilberto.py. Cartões por hospital no topo; clicar no hospital ou num quadradinho filtra a lista.
   const CIR_GRUPOS = [
     ['PENDENTE DE FATURAMENTO', 'Pendente de faturamento', 'parcial'],
     ['FATURADO', 'Faturado', 'pago'],
     ['REPASSE', 'Repasse', 'aguardando'],
     ['OUTROS', 'Outras situações', 'acatada'],
   ];
+  const ORDEM_HOSP_CIR = ['Hospital Unimed', 'Hospital São João Batista', "Hospital Macaé D'Or"];
   const grupoCir = l => CIR_GRUPOS.some(g => g[0] === l.situacao) ? l.situacao : 'OUTROS';
   const seloCir = l => { const g = CIR_GRUPOS.find(x => x[0] === grupoCir(l)); return selo({ nome: l.situacao, classe: g ? g[2] : '' }); };
   const nomeConvCir = c => ({ 'SULAMERICA': 'SulAmérica', 'PETROBRAS': 'Petrobras', 'BRADESCO': 'Bradesco', 'UNIMED': 'Unimed', 'UNIMED INTERCAMBIO': 'Unimed Intercâmbio', 'NOTRE DAME': 'Notre Dame', 'PARTICULAR': 'Particular', 'AMIL': 'Amil', 'MEDISERVICE': 'Mediservice' })[c] || c || '';
-  const somarCir = ls => ls.reduce((t, l) => { t.fat += l.faturado || 0; t.rec += l.recebido || 0; t.glo += l.glosado || 0; return t; }, { fat: 0, rec: 0, glo: 0 });
+  const somarCir = ls => ls.reduce((t, l) => { t.fat += l.faturado || 0; t.rec += l.recebido || 0; t.glo += l.glosado || 0; t.rep += l.repasse_valor || 0; return t; }, { fat: 0, rec: 0, glo: 0, rep: 0 });
+  // Quadradinhos: chave -> [rótulo, filtro]
+  const CIR_QUADROS = [
+    ['FATURADO', 'Faturado', l => l.situacao === 'FATURADO'],
+    ['RECEBIDO', 'Recebido', l => l.situacao === 'FATURADO' && (l.recebido || 0) >= 0.005],
+    ['GLOSADO', 'Glosado', l => (l.glosado || 0) >= 0.005],
+    ['PENDENTE', 'Pendente de faturamento', l => l.situacao === 'PENDENTE DE FATURAMENTO'],
+    ['REPASSE', 'Repasse', l => l.situacao === 'REPASSE'],
+    ['PARTICULAR', 'Particular', l => l.situacao === 'RECEBIDO PARTICULAR'],
+  ];
+  const filtroQuadro = k => (CIR_QUADROS.find(q => q[0] === k) || [])[2] || (() => true);
 
   async function telaCirurgias(){
     const caixa = $('#portal');
-    caixa.innerHTML = cabecalho('Cirurgias', 'Cirurgias dos hospitais (Macaé D\'Or, São João Batista e Hospital Unimed). <b>Pendente de faturamento</b> = você é credenciado no convênio e estamos aguardando faturar; <b>Repasse</b> = convênio em que você não é credenciado (ou o hospital paga o médico), nada a faturar; <b>Faturado</b> = já enviada ao convênio, com o status do faturamento. Clique no mês para abrir.')
+    caixa.innerHTML = cabecalho('Controle de Cirurgias', 'Suas cirurgias nos hospitais (Hospital Unimed, Hospital São João Batista e Macaé D\'Or), de todos os meses. <b>Pendente de faturamento</b> = você é credenciado no convênio e estamos aguardando faturar; <b>Repasse</b> = convênio em que você não é credenciado (ou o hospital paga o médico), nada a faturar — com o valor calculado pela tabela do convênio; <b>Faturado</b> = já enviada ao convênio, com o status do faturamento. Clique no hospital ou num quadradinho para filtrar e no mês para abrir.')
       + `<div id="cir-topo"></div><div class="pasta"><div id="cir-lista"><div class="carregando">Carregando…</div></div></div>`;
     try {
       if (!P.cir) P.cir = await CF().api('/api/prestador?acao=cirurgias');
     } catch (e){ $('#cir-lista').innerHTML = `<div class="vazio"><strong>Não deu para carregar</strong>${h(e.message)}</div>`; return; }
     if (!P.cirAbertos) P.cirAbertos = new Set((P.cir.linhas || []).map(l => l.data.slice(0, 7)));   // primeira vez: todos os meses abertos
+    if (P.cirHosp === undefined) P.cirHosp = '';
     desenharCirurgias();
   }
 
@@ -1289,11 +1302,23 @@
     if (!todas.length){ alvo.innerHTML = `<div class="vazio"><strong>Nenhuma cirurgia</strong></div>`; return; }
     const convs = [...new Set(todas.map(l => l.convenio || ''))].sort((a, b) => a.localeCompare(b));
     const doConv = todas.filter(l => !P.cirConv || (l.convenio || '') === P.cirConv);
-    const linhas = doConv.filter(l => !P.cirSit || grupoCir(l) === P.cirSit);
-    const cartaoSit = (k, rotulo, ls, classe) => {
-      const ativo = k ? P.cirSit === k : !P.cirSit, t = somarCir(ls);
-      const sub = `${ls.length} cirurgia${ls.length === 1 ? '' : 's'}${t.fat >= 0.005 ? ` · faturado ${dinheiro(t.fat)}` : ''}`;
-      return `<div role="button" tabindex="0" data-cir-sit="${h(k)}" aria-pressed="${ativo}" title="${k ? (ativo ? 'Clique de novo para ver todas' : 'Clique para ver só essas') : 'Ver todas'}" class="cartao clicavel ${ativo ? 'ativo ' : ''}${classe}"><span class="rotulo">${h(rotulo)}</span><strong class="valor">${ls.length}</strong><small>${h(sub)}</small></div>`;
+    const hospitais = [...new Set(todas.map(l => l.hospital))].sort((a, b) => { const i = ORDEM_HOSP_CIR.indexOf(a), j = ORDEM_HOSP_CIR.indexOf(b); return (i < 0 ? 9 : i) - (j < 0 ? 9 : j) || a.localeCompare(b); });
+    const linhas = doConv.filter(l => (!P.cirHosp || l.hospital === P.cirHosp) && (!P.cirSit || filtroQuadro(P.cirSit)(l)));
+    const bloco = (hosp, ls) => {
+      const t = somarCir(ls.filter(l => l.situacao === 'FATURADO')), ativoH = P.cirHosp === hosp;
+      const quadro = ([k, rotulo, f]) => {
+        const q = ls.filter(f), tq = somarCir(q);
+        const valor = k === 'FATURADO' ? dinheiro(t.fat) : k === 'RECEBIDO' ? dinheiro(tq.rec) : k === 'GLOSADO' ? dinheiro(tq.glo) : k === 'REPASSE' ? dinheiro(tq.rep) : String(q.length);
+        const sub = k === 'PENDENTE' || k === 'PARTICULAR' ? '' : `${q.length} cirurgia${q.length === 1 ? '' : 's'}`;
+        const ativo = ativoH && P.cirSit === k || (!hosp && !P.cirHosp && P.cirSit === k);
+        return `<div role="button" tabindex="0" class="cir-quadro q-${k.toLowerCase()}${ativo ? ' ativo' : ''}" data-cir-h="${h(hosp)}" data-cir-sit="${k}" aria-pressed="${ativo}" title="Clique para ver só esses${hosp ? ' em ' + h(hosp) : ''}"><span class="rotulo">${h(rotulo)}</span><strong>${valor}</strong>${sub ? `<small>${sub}</small>` : ''}</div>`;
+      };
+      return `<div class="cir-hosp${(hosp ? ativoH && !P.cirSit : !P.cirHosp && !P.cirSit) ? ' ativo' : ''}">
+        <div role="button" tabindex="0" class="cir-hosp-cab" data-cir-h="${h(hosp)}" data-cir-sit="" title="${hosp ? 'Clique para ver só este hospital' : 'Ver todos os hospitais'}">
+          <span class="rotulo">${h(hosp || 'Todos os hospitais')}</span><strong>${dinheiro(t.fat)}</strong><small>faturado · ${ls.length} cirurgia${ls.length === 1 ? '' : 's'}</small>
+        </div>
+        <div class="cir-quadros">${CIR_QUADROS.map(quadro).join('')}</div>
+      </div>`;
     };
     topo.innerHTML = `
       <div class="filtros-portal">
@@ -1301,25 +1326,35 @@
           <select id="cir-conv"><option value="">Todos</option>${convs.map(c => `<option value="${h(c)}" ${c === P.cirConv ? 'selected' : ''}>${h(nomeConvCir(c))}</option>`).join('')}</select>
         </label>
       </div>
-      <div class="cartoes lotes-cartoes lanc-cartoes cir-cartoes">
-        ${cartaoSit('', 'Todas as cirurgias', doConv, 'faturado')}
-        ${CIR_GRUPOS.map(([k, nome]) => cartaoSit(k, nome, doConv.filter(l => grupoCir(l) === k), k === 'PENDENTE DE FATURAMENTO' ? 'aguardando' : k === 'FATURADO' ? 'recebido' : '')).join('')}
-      </div>`;
+      <div class="cir-hospitais">${bloco('', doConv)}${hospitais.map(x => bloco(x, doConv.filter(l => l.hospital === x))).join('')}</div>`;
     $('#cir-conv').onchange = ev => { P.cirConv = ev.target.value; desenharCirurgias(); };
-    $$('[data-cir-sit]', topo).forEach(c => {
-      const ir = () => { const k = c.dataset.cirSit; P.cirSit = k && P.cirSit !== k ? k : ''; desenharCirurgias(); };
+    $$('[data-cir-h]', topo).forEach(c => {
+      const ir = () => {
+        const hosp = c.dataset.cirH, k = c.dataset.cirSit;
+        if (P.cirHosp === hosp && P.cirSit === k){ P.cirHosp = ''; P.cirSit = ''; }   // clicar de novo limpa
+        else { P.cirHosp = hosp; P.cirSit = k; }
+        desenharCirurgias();
+      };
       c.onclick = ir;
       c.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' '){ ev.preventDefault(); ir(); } };
     });
-    if (!linhas.length){ alvo.onclick = null; alvo.innerHTML = `<div class="vazio"><strong>Nada com esse filtro</strong>Mude o convênio ou a situação.</div>`; return; }
+    if (!linhas.length){ alvo.onclick = null; alvo.innerHTML = `<div class="vazio"><strong>Nada com esse filtro</strong>Mude o hospital, o convênio ou a situação.</div>`; return; }
     const meses = [], idx = {};
     linhas.forEach(l => { const k = l.data.slice(0, 7); if (!idx[k]){ idx[k] = { mes: k, linhas: [] }; meses.push(idx[k]); } idx[k].linhas.push(l); });
     meses.sort((a, b) => b.mes.localeCompare(a.mes));
     const resumo = ls => CIR_GRUPOS.map(([k, nome]) => { const n = ls.filter(l => grupoCir(l) === k).length; return n ? `<span>${h(nome)} <b>${n}</b></span>` : ''; }).join('');
+    const celulaRepasse = l => {
+      if (l.situacao !== 'REPASSE') return '—';
+      const v = l.repasse_valor !== null && l.repasse_valor !== undefined ? `<b>${dinheiro(l.repasse_valor)}</b>` : '—';
+      const tab = l.repasse_tabela ? `<small class="quando bloco">${l.repasse_valor !== null && l.repasse_valor !== undefined ? 'Valor calculado pela tabela ' + h(l.repasse_tabela) : 'Sem valor'}</small>` : '';
+      return v + tab;
+    };
+    const statusCelula = l => [l.status_fat, l.detalhe, l.lote && !String(l.detalhe || '').includes(l.lote) ? `Lote ${l.lote}` : '', l.guia ? `Guia ${l.guia}` : ''].filter(Boolean).map(x => h(x)).join('<br>')
+      + (l.repasse_nota ? `<details class="cir-nota"><summary>${l.repasse_valor !== null && l.repasse_valor !== undefined ? 'Como foi calculado' : 'A confirmar'}</summary>${h(l.repasse_nota)}</details>` : '');
     const tabela = m => `
           <div class="rolagem">
           <table class="tabela-faturas tabela-cirurgias cartoes-mobile">
-            <thead><tr><th>Data</th><th>Hospital</th><th>Paciente</th><th>Convênio</th><th>Procedimento</th><th>Função</th><th>Situação</th><th>Status do faturamento / motivo</th><th>Faturado</th><th>Recebido</th></tr></thead>
+            <thead><tr><th>Data</th><th>Hospital</th><th>Paciente</th><th>Convênio</th><th>Procedimento</th><th>Função</th><th>Situação</th><th>Status do faturamento / motivo</th><th>Faturado</th><th>Recebido</th><th>Repasse</th></tr></thead>
             <tbody>
               ${m.linhas.map(l => `
               <tr>
@@ -1330,16 +1365,18 @@
                 <td class="c-proc" data-r="Procedimento">${h(l.procedimento || '')}</td>
                 <td data-r="Função">${h(l.funcao || '')}</td>
                 <td data-r="Situação">${seloCir(l)}</td>
-                <td class="c-obs" data-r="Status">${[l.status_fat, l.detalhe, l.lote && !String(l.detalhe || '').includes(l.lote) ? `Lote ${l.lote}` : '', l.guia ? `Guia ${l.guia}` : ''].filter(Boolean).map(x => h(x)).join('<br>')}</td>
+                <td class="c-obs" data-r="Status">${statusCelula(l)}</td>
                 <td class="num" data-r="Faturado">${l.faturado >= 0.005 ? dinheiro(l.faturado) : '—'}</td>
                 <td class="num" data-r="Recebido">${l.recebido >= 0.005 ? dinheiro(l.recebido) : '—'}${l.data_pagamento && l.recebido >= 0.005 ? `<small class="quando bloco">${dataBR(l.data_pagamento)}</small>` : ''}</td>
+                <td class="num" data-r="Repasse">${celulaRepasse(l)}</td>
               </tr>`).join('')}
             </tbody>
           </table>
           </div>`;
     const tg = somarCir(linhas);
     alvo.innerHTML = `
-      <div class="pasta-barra"><div class="pasta-resumo"><strong>${linhas.length} cirurgia${linhas.length === 1 ? '' : 's'}</strong>${P.cirConv ? ` · ${h(nomeConvCir(P.cirConv))}` : ''} · faturado ${dinheiro(tg.fat)} · recebido ${dinheiro(tg.rec)}${tg.glo >= 0.005 ? ` · glosado ${dinheiro(tg.glo)}` : ''}${P.cir.atualizado_em ? ` · atualizado em ${h(new Date(P.cir.atualizado_em).toLocaleDateString('pt-BR'))}` : ''}</div></div>
+      <div class="pasta-barra"><div class="pasta-resumo"><strong>${linhas.length} cirurgia${linhas.length === 1 ? '' : 's'}</strong>${P.cirHosp ? ` · ${h(P.cirHosp)}` : ''}${P.cirConv ? ` · ${h(nomeConvCir(P.cirConv))}` : ''} · faturado ${dinheiro(tg.fat)} · recebido ${dinheiro(tg.rec)}${tg.glo >= 0.005 ? ` · glosado ${dinheiro(tg.glo)}` : ''}${tg.rep >= 0.005 ? ` · repasse calculado ${dinheiro(tg.rep)}` : ''}${P.cir.atualizado_em ? ` · atualizado em ${h(new Date(P.cir.atualizado_em).toLocaleDateString('pt-BR'))}` : ''}</div></div>
+      <p class="cir-rodape">Repasse: valor calculado pela tabela do convênio (Bradesco 2026; Unimed pelas guias do controle). Acomodação não confirmada nas cirurgias do Bradesco: calculado como enfermaria (apartamento dobra o valor). Valor em branco = sem tabela definida, aguardando confirmação.</p>
       ${meses.map(m => {
         const aberto = P.cirAbertos.has(m.mes);
         const t = somarCir(m.linhas);
@@ -1351,6 +1388,7 @@
               <span>${m.linhas.length} cirurgia${m.linhas.length === 1 ? '' : 's'}</span>
               ${resumo(m.linhas)}
               ${t.fat >= 0.005 ? `<span>Faturado <b>${dinheiro(t.fat)}</b></span>` : ''}
+              ${t.rep >= 0.005 ? `<span>Repasse <b>${dinheiro(t.rep)}</b></span>` : ''}
             </span>
           </button>
           ${aberto ? tabela(m) : ''}
