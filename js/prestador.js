@@ -1776,7 +1776,7 @@
           </div>
         </header>
         ${(blocosResumo(r) || [{ titulo: null, r }]).map(bl => corpoFolha(bl.r, bl.titulo)).join('')}
-        ${cirurgiasResumoHtml(r)}
+        ${''/* Willian 30/12: Cirurgias do mes so no PDF 'com capas', nao na tela */}
         ${r.resumo_opcoes && r.resumo_opcoes.sem_nota ? '' : `<p class="folha-nota">${h(NOTA_RESUMO)}</p>`}
         <footer class="folha-rodape">${h(RODAPE_EMPRESA)}<br>gerado em ${h(CF().quandoBR(gerado))}</footer>
         </div>`;
@@ -1819,7 +1819,7 @@
         const docs = await CF().api(`/api/documentos?acao=lista&categoria=protocolo${q}`);
         protocolos = docs.documentos.filter(d => d.competencia === r.mes && (!prestadorId || d.prestador_id === prestadorId)).sort(ordemProtocolo);
       }
-      const { bytes, paginas, falhas } = await gerarPdfResumo(r, aviso, protocolos);
+      const { bytes, paginas, falhas } = await gerarPdfResumo(Object.assign({}, r, { _comCapas: !!capas }), aviso, protocolos);
       let salvo = false;
       if (destino){
         try { const w = await destino.createWritable(); await w.write(new Blob([bytes], { type: 'application/pdf' })); await w.close(); salvo = true; }
@@ -2255,7 +2255,7 @@
     }
     // Seção "Cirurgias do mês" (Willian 30/12/2026, piloto NILBERTO): depois do resumo geral e por médico, antes das capas.
     // Bloco 1 = cirurgias (com subtotal); bloco 2 = "Repasses" (situação REPASSE) com o subtotal do repasse.
-    if (!r.procedimentos && r.cirurgias_mes && r.cirurgias_mes.length){
+    if (r._comCapas && !r.procedimentos && r.cirurgias_mes && r.cirurgias_mes.length){  // Willian 30/12: so no 'gerar com capas'
       const todas = r.cirurgias_mes;
       novaPagina(false);
       const faixa = titulo => {
