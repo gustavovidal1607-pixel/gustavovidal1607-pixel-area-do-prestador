@@ -2253,62 +2253,6 @@
     };
     for (const bl of (blocosResumo(r) || [{ titulo: null, r }])) desenharBloco(bl.r, bl.titulo);
     }
-    // Seção "Cirurgias do mês" (Willian 30/12/2026, piloto NILBERTO): depois do resumo geral e por médico, antes das capas.
-    // Bloco 1 = cirurgias (com subtotal); bloco 2 = "Repasses" (situação REPASSE) com o subtotal do repasse.
-    if (r._comCapas && !r.procedimentos && r.cirurgias_mes && r.cirurgias_mes.length){  // Willian 30/12: so no 'gerar com capas'
-      const todas = r.cirurgias_mes;
-      novaPagina(false);
-      const faixa = titulo => {
-        espaco(22 + 34 + 19 * 3);
-        pagina.drawRectangle({ x: M, y: y - 16, width: W - 2 * M, height: 22, color: CLARO });
-        pagina.drawRectangle({ x: M, y: y - 16, width: 4, height: 22, color: AZUL });
-        texto(titulo, M + 12, y - 9, { f: negrito, tam: 11 });
-        y -= 40;
-      };
-      const cx = { data: M + 6, hosp: 86, pac: 134, conv: 226, cod: 280, proc: 316, func: 398, sit: 438, st: 524, fat: 684, rec: 742, rep: W - M - 6 };
-      const fins = { data: cx.hosp, hosp: cx.pac, pac: cx.conv, conv: cx.cod, cod: cx.proc, proc: cx.func, func: cx.sit, sit: cx.st, st: cx.fat - 50 };
-      const ctr = k => (cx[k] + fins[k]) / 2;
-      const numC = (v, k, o = {}) => texto(v, CENTRO ? cx[k] - 28 : cx[k], y, { tam: 7, alinhar: CENTRO ? 'centro' : 'dir', ...o });
-      const cabC = () => {
-        pagina.drawRectangle({ x: M, y: y - 9, width: W - 2 * M, height: 26, color: CLARO });
-        [['DATA', 'data'], ['HOSPITAL', 'hosp'], ['PACIENTE', 'pac'], ['CONVÊNIO', 'conv'], ['CÓDIGO', 'cod'], ['PROCEDIMENTO', 'proc'], ['FUNÇÃO', 'func'], ['SITUAÇÃO', 'sit'], ['STATUS / MOTIVO', 'st']]
-          .forEach(([rot, k]) => texto(rot, CENTRO ? ctr(k) : cx[k], y, { f: negrito, tam: 6.5, c: CINZA, alinhar: CENTRO ? 'centro' : 'esq' }));
-        [['FATURADO', 'fat'], ['RECEBIDO', 'rec'], ['REPASSE', 'rep']].forEach(([rot, k]) => texto(rot, CENTRO ? cx[k] - 28 : cx[k], y, { f: negrito, tam: 6.5, c: CINZA, alinhar: CENTRO ? 'centro' : 'dir' }));
-        y -= 25;
-      };
-      const bloco = (ls, ehRepasse) => {
-        if (!ls.length) return;
-        cabC();
-        ls.forEach((l, i) => {
-          if (y - 16 < 70){ novaPagina(false); cabC(); }
-          const nova = i === 0 || ls[i - 1].cirurgia_id !== l.cirurgia_id;
-          const T = (s, k, prox, o = {}) => texto(caberP(s, o.f || fonte, 7, prox - cx[k] - 4), CENTRO ? ctr(k) : cx[k], y, { tam: 7, alinhar: CENTRO ? 'centro' : 'esq', ...o });
-          if (nova){
-            T(dataBR(l.data), 'data', cx.hosp); T(hospCurto(l.hospital), 'hosp', cx.pac); T(l.paciente || '', 'pac', cx.conv, { f: negrito });
-            T(nomeConvCir(l.convenio), 'conv', cx.cod); T(l.funcao || '', 'func', cx.sit);
-          }
-          T(l.codigo || '—', 'cod', cx.proc); T(l.procedimento || '', 'proc', cx.func);
-          const cs = { 'FATURADO': VERDE, 'RECEBIDO': VERDE, 'SEM DIREITO AO AUXÍLIO': cor('#B3261E'), 'PENDENTE DE FATURAMENTO': cor('#9A4D0C') }[l.situacao] || TINTA;
-          T(sitCirTxt(l), 'sit', cx.st, { c: cs, f: negrito });
-          T(statusCirTxt(l).join(' · '), 'st', cx.fat - 50);
-          if (l.faturado >= 0.005) numC(dinheiro(l.faturado), 'fat');
-          if (l.recebido >= 0.005) numC(dinheiro(l.recebido), 'rec');
-          if (l.situacao === 'REPASSE' && l.repasse_valor !== null && l.repasse_valor !== undefined) numC(dinheiro(l.repasse_valor), 'rep');
-          y -= 5; pagina.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.4, color: LINHA }); y -= 10;
-        });
-        espaco(30);
-        const t = somaCirR(ls);
-        pagina.drawRectangle({ x: M, y: y - 6, width: W - 2 * M, height: 18, color: FINA });
-        texto(ehRepasse ? 'Subtotal do repasse' : 'Subtotal', cx.proc, y, { f: negrito, tam: 8.5 });
-        if (ehRepasse) numC(dinheiro(t.rep), 'rep', { f: negrito, tam: 8.5 });
-        else { numC(dinheiro(t.fat), 'fat', { f: negrito, tam: 8.5 }); numC(dinheiro(t.rec), 'rec', { f: negrito, tam: 8.5 }); }
-        y -= 34;
-      };
-      faixa('CIRURGIAS DO MÊS');
-      bloco(todas.filter(l => l.situacao !== 'REPASSE'), false);
-      const repL = todas.filter(l => l.situacao === 'REPASSE');
-      if (repL.length){ faixa('REPASSES'); bloco(repL, true); }
-    }
     espaco(30);
     // nota em até duas linhas
     const semNota = !!(r.resumo_opcoes && r.resumo_opcoes.sem_nota);   // Willian 30/12 (NILBERTO): sem o rodapé explicativo
@@ -2351,6 +2295,74 @@
       } catch (e){ console.error('protocolo', d.id, e); falhas.push(d.numero); }
       try { await pdfListagem(doc, d, (pacientes || {})[d.id] || [], r.prestador.nome); }   // Willian 22/12: capa + pacientes
       catch (e){ console.error('pacientes', d.id, e); }
+    }
+    // Seção "Cirurgias do mês" (Willian 30/12/2026, piloto NILBERTO): SEMPRE NO FINAL do PDF com capas, depois de todos os protocolos e listagens (Willian 30/12).
+    // Bloco 1 = cirurgias (com subtotal); bloco 2 = "Repasses" (situação REPASSE) com o subtotal do repasse.
+    if (r._comCapas && !r.procedimentos && r.cirurgias_mes && r.cirurgias_mes.length){  // Willian 30/12: so no 'gerar com capas'
+      const todas = r.cirurgias_mes;
+      novaPagina(false);
+      const faixa = titulo => {
+        espaco(22 + 34 + 19 * 3);
+        pagina.drawRectangle({ x: M, y: y - 16, width: W - 2 * M, height: 22, color: CLARO });
+        pagina.drawRectangle({ x: M, y: y - 16, width: 4, height: 22, color: AZUL });
+        texto(titulo, M + 12, y - 9, { f: negrito, tam: 11 });
+        y -= 40;
+      };
+      const cx = { data: M + 6, hosp: 90, pac: 146, conv: 232, cod: 284, proc: 322, func: 408, sit: 450, st: 518, fat: 712, rec: 766, rep: 803 };  // Willian 30/12: procedimento menor, status maior
+      const fins = { data: cx.hosp, hosp: cx.pac, pac: cx.conv, conv: cx.cod, cod: cx.proc, proc: cx.func, func: cx.sit, sit: cx.st, st: cx.fat - 62 };
+      const ctr = k => (cx[k] + fins[k]) / 2;
+      const numC = (v, k, o = {}) => texto(v, CENTRO ? cx[k] - 28 : cx[k], y, { tam: 7, alinhar: CENTRO ? 'centro' : 'dir', ...o });
+      const cabC = () => {
+        pagina.drawRectangle({ x: M, y: y - 9, width: W - 2 * M, height: 26, color: CLARO });
+        [['DATA', 'data'], ['HOSPITAL', 'hosp'], ['PACIENTE', 'pac'], ['CONVÊNIO', 'conv'], ['CÓDIGO', 'cod'], ['PROCEDIMENTO', 'proc'], ['FUNÇÃO', 'func'], ['SITUAÇÃO', 'sit'], ['STATUS / MOTIVO', 'st']]
+          .forEach(([rot, k]) => texto(rot, CENTRO ? ctr(k) : cx[k], y, { f: negrito, tam: 6.5, c: CINZA, alinhar: CENTRO ? 'centro' : 'esq' }));
+        [['FATURADO', 'fat'], ['RECEBIDO', 'rec'], ['REPASSE', 'rep']].forEach(([rot, k]) => texto(rot, CENTRO ? cx[k] - 28 : cx[k], y, { f: negrito, tam: 6.5, c: CINZA, alinhar: CENTRO ? 'centro' : 'dir' }));
+        y -= 25;
+      };
+      const bloco = (ls, ehRepasse) => {
+        if (!ls.length) return;
+        cabC();
+        ls.forEach((l, i) => {
+          const nova = i === 0 || ls[i - 1].cirurgia_id !== l.cirurgia_id;
+          // Willian 30/12: paciente, procedimento e status em várias linhas (informação completa, sem cortar)
+          const quebra = (s, f, w) => { const out = []; let ln = ''; for (const p of String(s || '').split(/\s+/).filter(Boolean)){ const tt = ln ? ln + ' ' + p : p; if (larg(tt, f, 7) > w && ln){ out.push(ln); ln = p; } else ln = tt; } if (ln) out.push(ln); return out.length ? out : ['']; };
+          const lPac = nova ? quebra(l.paciente, negrito, cx.conv - cx.pac - 4) : [''];
+          const lProc = quebra(l.procedimento, fonte, cx.func - cx.proc - 4);
+          const lSt = quebra(statusCirTxt(l).join(' · '), fonte, cx.fat - 62 - cx.st - 4);
+          const lHosp = nova ? quebra(hospCurto(l.hospital), fonte, cx.pac - cx.hosp - 4) : [''];
+          const lConv = nova ? quebra(nomeConvCir(l.convenio), fonte, cx.cod - cx.conv - 4) : [''];
+          const lSit = quebra(sitCirTxt(l), negrito, cx.st - cx.sit - 4);
+          const nl = Math.max(lPac.length, lProc.length, lSt.length, lHosp.length, lConv.length, lSit.length);
+          if (y - 8.5 * nl - 8 < 70){ novaPagina(false); cabC(); }
+          const multi = (ls2, k, o = {}) => ls2.forEach((s, j) => texto(s, CENTRO ? ctr2(k) : cx[k], y - j * 8.5, { tam: 7, alinhar: CENTRO ? 'centro' : 'esq', ...o }));
+          const ctr2 = k => k === 'st' ? (cx.st + cx.fat - 62) / 2 : ctr(k);
+          const T = (s, k, prox, o = {}) => texto(caberP(s, o.f || fonte, 7, prox - cx[k] - 4), CENTRO ? ctr(k) : cx[k], y, { tam: 7, alinhar: CENTRO ? 'centro' : 'esq', ...o });
+          if (nova){
+            T(dataBR(l.data), 'data', cx.hosp); multi(lHosp, 'hosp'); multi(lPac, 'pac', { f: negrito });
+            multi(lConv, 'conv'); T(l.funcao || '', 'func', cx.sit);
+          }
+          T(l.codigo || '—', 'cod', cx.proc); multi(lProc, 'proc');
+          const cs = { 'FATURADO': VERDE, 'RECEBIDO': VERDE, 'SEM DIREITO AO AUXÍLIO': cor('#B3261E'), 'PENDENTE DE FATURAMENTO': cor('#9A4D0C') }[l.situacao] || TINTA;
+          multi(lSit, 'sit', { c: cs, f: negrito });
+          multi(lSt, 'st');
+          if (l.faturado >= 0.005) numC(dinheiro(l.faturado), 'fat');
+          if (l.recebido >= 0.005) numC(dinheiro(l.recebido), 'rec');
+          if (l.situacao === 'REPASSE' && l.repasse_valor !== null && l.repasse_valor !== undefined) numC(dinheiro(l.repasse_valor), 'rep');
+          y -= 8.5 * (nl - 1);
+          y -= 5; pagina.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.4, color: LINHA }); y -= 10;
+        });
+        espaco(30);
+        const t = somaCirR(ls);
+        pagina.drawRectangle({ x: M, y: y - 6, width: W - 2 * M, height: 18, color: FINA });
+        texto(ehRepasse ? 'Subtotal do repasse' : 'Subtotal', cx.proc, y, { f: negrito, tam: 8.5 });
+        if (ehRepasse) numC(dinheiro(t.rep), 'rep', { f: negrito, tam: 8.5 });
+        else { numC(dinheiro(t.fat), 'fat', { f: negrito, tam: 8.5 }); numC(dinheiro(t.rec), 'rec', { f: negrito, tam: 8.5 }); }
+        y -= 34;
+      };
+      faixa('CIRURGIAS DO MÊS');
+      bloco(todas.filter(l => l.situacao !== 'REPASSE'), false);
+      const repL = todas.filter(l => l.situacao === 'REPASSE');
+      if (repL.length){ faixa('REPASSES'); bloco(repL, true); }
     }
     aviso('Salvando…');
     return { bytes: await doc.save(), paginas: doc.getPageCount(), falhas };
