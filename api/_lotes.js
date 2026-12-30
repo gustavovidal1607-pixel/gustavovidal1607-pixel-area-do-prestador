@@ -149,7 +149,8 @@ function classificarRecurso(l){
   const temXml = l.recurso_recursado !== null && l.recurso_recursado !== undefined;
   if (st.startsWith('ACATAD')) return { grupo: 'acatada', valor: glo };
   // "RECURSO PRONTO PARA LIBERAÇÃO NO PORTAL" (Amil) = recurso montado, ainda não enviado
-  if (st.startsWith('ATENCAO') || st.startsWith('RECURSO PRONTO')) return { grupo: 'analise', valor: glo };
+  // Willian 30/12/2026: "AGUARDANDO ATUALIZAÇÃO" = glosa ainda sem tratativa (conta junto com as em análise)
+  if (st.startsWith('ATENCAO') || st.startsWith('RECURSO PRONTO') || st.startsWith('AGUARDANDO ATUALIZA')) return { grupo: 'analise', valor: glo };
   const v = { grupo: 'recurso', recursado: 0, recebido: 0, a_receber: 0, negado: 0, em_analise: 0 };
   if (st.startsWith('RECURSADO')){  // "RECURSADO", "RECURSADO DIA dd/mm/aa(aa)", "RECURSADO EM ..."
     v.em_analise = glo; v.situacao = 'analise';

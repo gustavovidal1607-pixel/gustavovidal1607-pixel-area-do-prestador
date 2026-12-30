@@ -38,6 +38,8 @@
     // Opção statusPlanilha (Gustavo 09/12, OXIGENIO): situação = STATUS da planilha.
     recursado: { nome: 'Recursado', classe: 'recursado' },
     repasse: { nome: 'Aguardando repasse', classe: 'aguardando' },
+    // Willian 30/12/2026 (NILBERTO): glosa ainda sem tratativa = STATUS "AGUARDANDO ATUALIZAÇÃO" na planilha
+    atualizacao: { nome: 'Aguardando atualização', classe: 'aguardando' },
   };
   // Situação mostrada na linha (selo): a calculada pelos valores, refinada pelo STATUS da planilha —
   // ATENÇÃO = em análise para recurso; ACATADO = glosa acatada; recurso (RECURSADO DIA ..., RECURSO
@@ -89,6 +91,7 @@
     if (st.startsWith('RECURSO NEGADO')) return 'rec_negado';
     if (st.startsWith('RECURSO PRONTO') || st.startsWith('ATENCAO')) return 'analise';
     if (st.startsWith('RECURSAD')) return 'recursado';
+    if (st.startsWith('AGUARDANDO ATUALIZA')) return 'atualizacao';
     if (st.startsWith('ACATAD')) return 'acatada';
     if (st.startsWith('AGUARDANDO REPASSE')) return 'repasse';
     if (st.startsWith('FATURAD') || st.startsWith('AGUARDANDO') || st.startsWith('ENVIAD')) return 'aguardando';
@@ -98,6 +101,7 @@
     return null;
   }
   const sitLinha = l => {
+    if (semAcentoSt(l.status).startsWith('AGUARDANDO ATUALIZA')) return 'atualizacao';   // Willian 30/12/2026
     const sp = OPC().statusPlanilha ? statusDaLinha(l) : null;
     if (sp) return sp === 'aguardando' ? (chamadoDaLinha({ ...l, situacao: 'aguardando' }) || sp) : sp;
     const ch = chamadoDaLinha(l);
@@ -162,6 +166,7 @@
     if (l.motivo_glosa) etapas.push({ r: 'Crítica', t: l.motivo_glosa, c: 'motivo' });
     if (sp === 'acatada') etapas.push({ r: 'Acatado', t: 'glosa aceita, sem recurso' });
     if (sp === 'analise') etapas.push({ r: 'Em análise', t: 'para recurso' });
+    if (sp === 'atualizacao') etapas.push({ r: 'Aguardando atualização', t: 'glosa ainda sem tratativa' });
     if (recurso && (l.recurso_data || l.recurso_protocolo)) etapas.push({ r: 'Recursado', t: `${l.recurso_data ? dataBR(l.recurso_data) : ''}${l.recurso_protocolo ? ` · protocolo ${l.recurso_protocolo}` : ''}`.trim() });
     // recursoResumido (CLAUDIA LEMOS, Gustavo 11/12): do recurso só a data e o status da resposta (sem o texto enviado nem o da operadora)
     const resumido = OPC().recursoResumido && recurso;
