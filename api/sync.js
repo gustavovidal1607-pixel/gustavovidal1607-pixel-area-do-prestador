@@ -66,6 +66,26 @@ module.exports = L.rota(async (req, res) => {
   if (!nomePrestador || !convenio) return L.responder(res, 400, { erro: 'Informe prestador e convenio.' });
   const [prestador] = await db.query(`SELECT id FROM prestadores WHERE upper(nome) = $1`, [nomePrestador]);
   if (!prestador) return L.responder(res, 404, { erro: `Prestador "${nomePrestador}" não está cadastrado no portal.` });
+  // Cirurgias de hospital (Willian 30/12/2026, aba Cirurgias; NILBERTO): pacote { prestador, convenio: 'CIRURGIAS', cirurgias: [...] }
+  // troca todas as cirurgias do prestador numa transação e não mexe na produção.
+  if (Array.isArray(corpo.cirurgias)){
+    const lista = normalizarCirurgias(corpo.cirurgias);
+    await db.transacao([
+      [`DELETE FROM cirurgias WHERE prestador_id = $1`, [prestador.id]],
+      [`INSERT INTO cirurgias (prestador_id, data, hora, hospital, paciente, convenio, procedimento, funcao, cirurgiao, situacao, status_fat, detalhe, lote, guia,
+                               faturado, recebido, glosado, data_pagamento)
+        SELECT $1, data, hora, hospital, paciente, convenio, procedimento, funcao, cirurgiao, situacao, status_fat, detalhe, lote, guia,
+               COALESCE(faturado, 0), COALESCE(recebido, 0), COALESCE(glosado, 0), data_pagamento
+          FROM json_to_recordset($2::json) AS x(data date, hora text, hospital text, paciente text, convenio text, procedimento text, funcao text,
+               cirurgiao text, situacao text, status_fat text, detalhe text, lote text, guia text, faturado numeric, recebido numeric, glosado numeric, data_pagamento date)`,
+        [prestador.id, JSON.stringify(lista)]],
+      [`INSERT INTO sincronizacoes (prestador_id, convenio, linhas, arquivo, arquivo_modificado, quando)
+        VALUES ($1, 'CIRURGIAS', $2, $3, NULL, now())
+        ON CONFLICT (prestador_id, convenio) DO UPDATE SET linhas = EXCLUDED.linhas, arquivo = EXCLUDED.arquivo, quando = now()`,
+        [prestador.id, lista.length, String(corpo.arquivo || 'planilha mestre de cirurgias').slice(0, 300)]],
+    ]);
+    return L.responder(res, 200, { ok: true, prestador: nomePrestador, convenio, cirurgias: lista.length });
+  }
   if (!Array.isArray(corpo.linhas)) return L.responder(res, 400, { erro: 'Faltam as linhas.' });
   if (corpo.linhas.length > MAX_LINHAS) return L.responder(res, 413, { erro: `Mais de ${MAX_LINHAS} linhas num envio.` });
 
@@ -267,6 +287,24 @@ function dataTexto(v){
   const iso = `${m[3].length === 2 ? '20' + m[3] : m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
   const d = new Date(iso + 'T12:00:00Z');
   return !isNaN(d) && d.toISOString().slice(0, 10) === iso ? iso : null;
+}
+
+// Cirurgias (aba Cirurgias): precisa de data e situação.
+function normalizarCirurgias(lista){
+  const saida = [];
+  for (const x of lista.slice(0, MAX_LINHAS)){
+    if (!x || typeof x !== 'object') continue;
+    const d = data(x.data);
+    const situacao = (texto(x.situacao, 60) || '').toUpperCase();
+    if (!d || !situacao) continue;
+    saida.push({
+      data: d, hora: texto(x.hora, 10), hospital: texto(x.hospital, 80), paciente: texto(x.paciente, 160), convenio: (texto(x.convenio, 80) || '').toUpperCase() || null,
+      procedimento: texto(x.procedimento, 300), funcao: texto(x.funcao, 40), cirurgiao: texto(x.cirurgiao, 120), situacao,
+      status_fat: texto(x.status_fat, 200), detalhe: texto(x.detalhe, 400), lote: texto(x.lote, 120), guia: texto(x.guia, 120),
+      faturado: numero(x.faturado) || 0, recebido: numero(x.recebido) || 0, glosado: numero(x.glosado) || 0, data_pagamento: data(x.data_pagamento),
+    });
+  }
+  return saida;
 }
 
 // Lançamentos (aba LANÇAMENTOS): linha sem competência (nem data do lançamento) ou sem valor lançado fica de fora.

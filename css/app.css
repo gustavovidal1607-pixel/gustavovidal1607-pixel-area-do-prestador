@@ -576,6 +576,10 @@ button.lote-cabeca:focus-visible{outline:2px solid var(--azul); outline-offset:-
 .lanc-cartoes{grid-template-columns:repeat(5, minmax(0, 1fr)); margin-bottom:14px;}
 .cartao.lanc-recurso{border-top-color:#B3261E;}
 .cartao.lanc-detalhe{border-top-color:#E0B100;}
+/* Aba Cirurgias (Willian 30/12/2026, NILBERTO) */
+.tabela-cirurgias thead th:nth-child(n+7):nth-child(-n+9){text-align:left;}
+.tabela-cirurgias thead th:nth-child(n+9){text-align:right;}
+.tabela-cirurgias td.c-obs{min-width:220px; font-size:12.5px; color:var(--cinza); white-space:normal;}
 .tabela-lancamentos td.c-obs{min-width:220px; font-size:12.5px; color:var(--cinza); white-space:normal;}
 .tabela-lotes .lt-sit .sit{margin:1px 2px 1px 0;}
 /* statusPlanilha (Gustavo 09/12): detalhe da guia numa linha logo abaixo, largura toda, texto corrido */

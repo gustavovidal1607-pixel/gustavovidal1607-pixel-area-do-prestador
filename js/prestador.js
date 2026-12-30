@@ -212,7 +212,7 @@
   function novoEstado(){
     return { usuario: CF().estado.usuario.id, painel: null, atualizado: null, comp: null, convenio: '', faturas: {}, filtroSit: '', busca: '', docs: {},
       medico: '', medicos: [], semMedico: false, aba: 'painel', abertos: new Set(), fechados: new Set(), tipo: '', porTipo: [],
-      recursos: null, lanc: null, lancAbertos: new Set() };
+      recursos: null, lanc: null, lancAbertos: new Set(), cir: null, cirAbertos: null, cirSit: '', cirConv: '' };
   }
 
   // ================================================================ PORTAL DO PRESTADOR
@@ -234,6 +234,7 @@
     if (aba === 'lotes') return telaLotes($('#portal'));
     if (aba === 'recursos') return telaRecursos($('#portal'));
     if (aba === 'lancamentos') return telaLancamentos();
+    if (aba === 'cirurgias') return telaCirurgias();
     if (aba === 'protocolos') return telaDocumentos('protocolo');
     if (aba === 'espelhos') return telaDocumentos('espelho');
     if (aba === 'repasses') return telaDocumentos('repasse');
@@ -1254,6 +1255,117 @@
       sec.classList.toggle('aberto', abrir);
       cab.setAttribute('aria-expanded', String(abrir));
       cab.title = abrir ? 'Fechar' : 'Abrir e ver os lançamentos';
+    };
+  }
+
+  // ---------------------------------------------------------------- cirurgias (Willian 30/12/2026, só NILBERTO)
+  // Cirurgias dos hospitais com a situação: PENDENTE DE FATURAMENTO (credenciado, aguardando faturar), REPASSE (não
+  // credenciado / o hospital paga) e FATURADO (com o status do faturamento). Dados do sync/cirurgias_nilberto.py.
+  const CIR_GRUPOS = [
+    ['PENDENTE DE FATURAMENTO', 'Pendente de faturamento', 'parcial'],
+    ['FATURADO', 'Faturado', 'pago'],
+    ['REPASSE', 'Repasse', 'aguardando'],
+    ['OUTROS', 'Outras situações', 'acatada'],
+  ];
+  const grupoCir = l => CIR_GRUPOS.some(g => g[0] === l.situacao) ? l.situacao : 'OUTROS';
+  const seloCir = l => { const g = CIR_GRUPOS.find(x => x[0] === grupoCir(l)); return selo({ nome: l.situacao, classe: g ? g[2] : '' }); };
+  const nomeConvCir = c => ({ 'SULAMERICA': 'SulAmérica', 'PETROBRAS': 'Petrobras', 'BRADESCO': 'Bradesco', 'UNIMED': 'Unimed', 'UNIMED INTERCAMBIO': 'Unimed Intercâmbio', 'NOTRE DAME': 'Notre Dame', 'PARTICULAR': 'Particular', 'AMIL': 'Amil', 'MEDISERVICE': 'Mediservice' })[c] || c || '';
+  const somarCir = ls => ls.reduce((t, l) => { t.fat += l.faturado || 0; t.rec += l.recebido || 0; t.glo += l.glosado || 0; return t; }, { fat: 0, rec: 0, glo: 0 });
+
+  async function telaCirurgias(){
+    const caixa = $('#portal');
+    caixa.innerHTML = cabecalho('Cirurgias', 'Cirurgias dos hospitais (Macaé D\'Or, São João Batista e Hospital Unimed). <b>Pendente de faturamento</b> = você é credenciado no convênio e estamos aguardando faturar; <b>Repasse</b> = convênio em que você não é credenciado (ou o hospital paga o médico), nada a faturar; <b>Faturado</b> = já enviada ao convênio, com o status do faturamento. Clique no mês para abrir.')
+      + `<div id="cir-topo"></div><div class="pasta"><div id="cir-lista"><div class="carregando">Carregando…</div></div></div>`;
+    try {
+      if (!P.cir) P.cir = await CF().api('/api/prestador?acao=cirurgias');
+    } catch (e){ $('#cir-lista').innerHTML = `<div class="vazio"><strong>Não deu para carregar</strong>${h(e.message)}</div>`; return; }
+    if (!P.cirAbertos) P.cirAbertos = new Set((P.cir.linhas || []).map(l => l.data.slice(0, 7)));   // primeira vez: todos os meses abertos
+    desenharCirurgias();
+  }
+
+  function desenharCirurgias(){
+    const todas = P.cir.linhas || [];
+    const alvo = $('#cir-lista'), topo = $('#cir-topo');
+    if (!todas.length){ alvo.innerHTML = `<div class="vazio"><strong>Nenhuma cirurgia</strong></div>`; return; }
+    const convs = [...new Set(todas.map(l => l.convenio || ''))].sort((a, b) => a.localeCompare(b));
+    const doConv = todas.filter(l => !P.cirConv || (l.convenio || '') === P.cirConv);
+    const linhas = doConv.filter(l => !P.cirSit || grupoCir(l) === P.cirSit);
+    const cartaoSit = (k, rotulo, ls, classe) => {
+      const ativo = k ? P.cirSit === k : !P.cirSit, t = somarCir(ls);
+      const sub = `${ls.length} cirurgia${ls.length === 1 ? '' : 's'}${t.fat >= 0.005 ? ` · faturado ${dinheiro(t.fat)}` : ''}`;
+      return `<div role="button" tabindex="0" data-cir-sit="${h(k)}" aria-pressed="${ativo}" title="${k ? (ativo ? 'Clique de novo para ver todas' : 'Clique para ver só essas') : 'Ver todas'}" class="cartao clicavel ${ativo ? 'ativo ' : ''}${classe}"><span class="rotulo">${h(rotulo)}</span><strong class="valor">${ls.length}</strong><small>${h(sub)}</small></div>`;
+    };
+    topo.innerHTML = `
+      <div class="filtros-portal">
+        <label class="campo"><span>Convênio</span>
+          <select id="cir-conv"><option value="">Todos</option>${convs.map(c => `<option value="${h(c)}" ${c === P.cirConv ? 'selected' : ''}>${h(nomeConvCir(c))}</option>`).join('')}</select>
+        </label>
+      </div>
+      <div class="cartoes lotes-cartoes lanc-cartoes cir-cartoes">
+        ${cartaoSit('', 'Todas as cirurgias', doConv, 'faturado')}
+        ${CIR_GRUPOS.map(([k, nome]) => cartaoSit(k, nome, doConv.filter(l => grupoCir(l) === k), k === 'PENDENTE DE FATURAMENTO' ? 'aguardando' : k === 'FATURADO' ? 'recebido' : '')).join('')}
+      </div>`;
+    $('#cir-conv').onchange = ev => { P.cirConv = ev.target.value; desenharCirurgias(); };
+    $$('[data-cir-sit]', topo).forEach(c => {
+      const ir = () => { const k = c.dataset.cirSit; P.cirSit = k && P.cirSit !== k ? k : ''; desenharCirurgias(); };
+      c.onclick = ir;
+      c.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' '){ ev.preventDefault(); ir(); } };
+    });
+    if (!linhas.length){ alvo.onclick = null; alvo.innerHTML = `<div class="vazio"><strong>Nada com esse filtro</strong>Mude o convênio ou a situação.</div>`; return; }
+    const meses = [], idx = {};
+    linhas.forEach(l => { const k = l.data.slice(0, 7); if (!idx[k]){ idx[k] = { mes: k, linhas: [] }; meses.push(idx[k]); } idx[k].linhas.push(l); });
+    meses.sort((a, b) => b.mes.localeCompare(a.mes));
+    const resumo = ls => CIR_GRUPOS.map(([k, nome]) => { const n = ls.filter(l => grupoCir(l) === k).length; return n ? `<span>${h(nome)} <b>${n}</b></span>` : ''; }).join('');
+    const tabela = m => `
+          <div class="rolagem">
+          <table class="tabela-faturas tabela-cirurgias cartoes-mobile">
+            <thead><tr><th>Data</th><th>Hospital</th><th>Paciente</th><th>Convênio</th><th>Procedimento</th><th>Função</th><th>Situação</th><th>Status do faturamento / motivo</th><th>Faturado</th><th>Recebido</th></tr></thead>
+            <tbody>
+              ${m.linhas.map(l => `
+              <tr>
+                <td class="mono" data-r="Data">${dataBR(l.data)}${l.hora ? `<small class="quando bloco">${h(l.hora)}</small>` : ''}</td>
+                <td data-r="Hospital">${h(l.hospital || '')}</td>
+                <th scope="row" class="c-pac" data-r="">${h(l.paciente || '—')}</th>
+                <td data-r="Convênio">${h(nomeConvCir(l.convenio))}</td>
+                <td class="c-proc" data-r="Procedimento">${h(l.procedimento || '')}</td>
+                <td data-r="Função">${h(l.funcao || '')}</td>
+                <td data-r="Situação">${seloCir(l)}</td>
+                <td class="c-obs" data-r="Status">${[l.status_fat, l.detalhe, l.lote && !String(l.detalhe || '').includes(l.lote) ? `Lote ${l.lote}` : '', l.guia ? `Guia ${l.guia}` : ''].filter(Boolean).map(x => h(x)).join('<br>')}</td>
+                <td class="num" data-r="Faturado">${l.faturado >= 0.005 ? dinheiro(l.faturado) : '—'}</td>
+                <td class="num" data-r="Recebido">${l.recebido >= 0.005 ? dinheiro(l.recebido) : '—'}${l.data_pagamento && l.recebido >= 0.005 ? `<small class="quando bloco">${dataBR(l.data_pagamento)}</small>` : ''}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+          </div>`;
+    const tg = somarCir(linhas);
+    alvo.innerHTML = `
+      <div class="pasta-barra"><div class="pasta-resumo"><strong>${linhas.length} cirurgia${linhas.length === 1 ? '' : 's'}</strong>${P.cirConv ? ` · ${h(nomeConvCir(P.cirConv))}` : ''} · faturado ${dinheiro(tg.fat)} · recebido ${dinheiro(tg.rec)}${tg.glo >= 0.005 ? ` · glosado ${dinheiro(tg.glo)}` : ''}${P.cir.atualizado_em ? ` · atualizado em ${h(new Date(P.cir.atualizado_em).toLocaleDateString('pt-BR'))}` : ''}</div></div>
+      ${meses.map(m => {
+        const aberto = P.cirAbertos.has(m.mes);
+        const t = somarCir(m.linhas);
+        return `
+        <section class="lote${aberto ? ' aberto' : ''}" data-cir="${h(m.mes)}">
+          <button type="button" class="lote-cabeca" aria-expanded="${aberto}" title="${aberto ? 'Fechar' : 'Abrir e ver as cirurgias'}">
+            <span class="lote-id"><span class="seta" aria-hidden="true"></span><strong>${h(compNome(m.mes))}</strong></span>
+            <span class="lote-tot">
+              <span>${m.linhas.length} cirurgia${m.linhas.length === 1 ? '' : 's'}</span>
+              ${resumo(m.linhas)}
+              ${t.fat >= 0.005 ? `<span>Faturado <b>${dinheiro(t.fat)}</b></span>` : ''}
+            </span>
+          </button>
+          ${aberto ? tabela(m) : ''}
+        </section>`;
+      }).join('')}`;
+    alvo.onclick = ev => {
+      const cab = ev.target.closest('.lote-cabeca');
+      if (!cab) return;
+      const sec = cab.closest('.lote'), k = sec.dataset.cir;
+      const abrir = !sec.classList.contains('aberto');
+      if (abrir){ P.cirAbertos.add(k); sec.insertAdjacentHTML('beforeend', tabela(idx[k])); }
+      else { P.cirAbertos.delete(k); const t = $('.rolagem', sec); if (t) t.remove(); }
+      sec.classList.toggle('aberto', abrir);
+      cab.setAttribute('aria-expanded', String(abrir));
+      cab.title = abrir ? 'Fechar' : 'Abrir e ver as cirurgias';
     };
   }
 

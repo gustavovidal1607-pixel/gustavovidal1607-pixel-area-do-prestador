@@ -5,6 +5,7 @@
 //   GET /api/prestador?acao=recursos               -> recursos de glosa, glosas acatadas e em análise para recurso
 //   GET /api/prestador?acao=protocolo-pacientes&docs=ID,... -> pacientes de cada protocolo (capa + listagem)
 //   GET /api/prestador?acao=lancamentos            -> lançamentos do Hospital Unimed em outros convênios (aba LANÇAMENTOS)
+//   GET /api/prestador?acao=cirurgias              -> cirurgias de hospital com a situação (aba Cirurgias, só NILBERTO)
 //   Todas aceitam &medico=NOME (só esse médico), &medico=- (linhas sem médico) ou nada (tudo junto).
 //
 // O prestador só enxerga o próprio cadastro (vem da sessão, nunca do
@@ -180,6 +181,22 @@ module.exports = L.rota(async (req, res) => {
               to_char(recurso_data_pagamento, 'YYYY-MM-DD') AS recurso_data_pagamento
          FROM lancamentos WHERE prestador_id = $1
         ORDER BY competencia DESC, data_lancamento, hora, paciente, id`,
+      [prestadorId]
+    );
+    if (!linhas.length) return L.responder(res, 404, { erro: 'Esta aba não existe para este prestador.' });
+    const [sync] = await db.query(`SELECT max(quando) AS quando FROM sincronizacoes WHERE prestador_id = $1`, [prestadorId]);
+    return L.responder(res, 200, { prestador, linhas, atualizado_em: sync && sync.quando });
+  }
+
+  // Aba "Cirurgias" (Willian 30/12/2026; só quem tem linhas em cirurgias = NILBERTO): cirurgias dos hospitais com a
+  // situação (PENDENTE DE FATURAMENTO, REPASSE, FATURADO com o status do faturamento...). Para os outros, 404.
+  if (acao === 'cirurgias'){
+    const linhas = await db.query(
+      `SELECT to_char(data, 'YYYY-MM-DD') AS data, hora, hospital, paciente, convenio, procedimento, funcao, cirurgiao, situacao,
+              status_fat, detalhe, lote, guia, faturado::float8 AS faturado, recebido::float8 AS recebido, glosado::float8 AS glosado,
+              to_char(data_pagamento, 'YYYY-MM-DD') AS data_pagamento
+         FROM cirurgias WHERE prestador_id = $1
+        ORDER BY data DESC, hora DESC NULLS LAST, paciente, id`,
       [prestadorId]
     );
     if (!linhas.length) return L.responder(res, 404, { erro: 'Esta aba não existe para este prestador.' });

@@ -307,6 +307,9 @@ async function abasDoPrestador(db, prestadorId, nome){
   if (prestadorId){
     const [l] = await db.query(`SELECT 1 AS tem FROM lancamentos WHERE prestador_id = $1 LIMIT 1`, [prestadorId]);
     if (l) abas.push('lancamentos');
+    // Aba "Cirurgias" (Willian 30/12/2026, só NILBERTO por enquanto): aparece para quem tem linhas na tabela cirurgias.
+    const [c] = await db.query(`SELECT 1 AS tem FROM cirurgias WHERE prestador_id = $1 LIMIT 1`, [prestadorId]);
+    if (c) abas.push('cirurgias');
   }
   return abas;
 }
@@ -509,6 +512,31 @@ function prepararBanco(){
     await db.query(`ALTER TABLE lancamentos ADD COLUMN IF NOT EXISTS recurso_data DATE`);
     await db.query(`ALTER TABLE lancamentos ADD COLUMN IF NOT EXISTS recurso_valor_pago NUMERIC(14,2)`);
     await db.query(`ALTER TABLE lancamentos ADD COLUMN IF NOT EXISTS recurso_data_pagamento DATE`);
+    // Aba "Cirurgias" (Willian 30/12/2026; NILBERTO): cirurgias de hospital com a situação (PENDENTE DE FATURAMENTO,
+    // REPASSE, FATURADO + status do faturamento...). Vem do sync/cirurgias_nilberto.py (planilha mestre + controle);
+    // cada envio troca todas as linhas do prestador. A aba só aparece para quem tem linhas aqui.
+    await db.query(`CREATE TABLE IF NOT EXISTS cirurgias (
+      id BIGSERIAL PRIMARY KEY,
+      prestador_id INT NOT NULL REFERENCES prestadores(id) ON DELETE CASCADE,
+      data DATE NOT NULL,
+      hora TEXT,
+      hospital TEXT,
+      paciente TEXT,
+      convenio TEXT,
+      procedimento TEXT,
+      funcao TEXT,
+      cirurgiao TEXT,
+      situacao TEXT NOT NULL,
+      status_fat TEXT,
+      detalhe TEXT,
+      lote TEXT,
+      guia TEXT,
+      faturado NUMERIC(14,2) NOT NULL DEFAULT 0,
+      recebido NUMERIC(14,2) NOT NULL DEFAULT 0,
+      glosado NUMERIC(14,2) NOT NULL DEFAULT 0,
+      data_pagamento DATE
+    )`);
+    await db.query(`CREATE INDEX IF NOT EXISTS cirurgias_por_prestador ON cirurgias (prestador_id, data)`);
     await db.query(`CREATE TABLE IF NOT EXISTS sincronizacoes (
       prestador_id INT NOT NULL REFERENCES prestadores(id) ON DELETE CASCADE,
       convenio TEXT NOT NULL,
