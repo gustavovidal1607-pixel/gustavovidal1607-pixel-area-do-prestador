@@ -541,6 +541,10 @@ function prepararBanco(){
     await db.query(`ALTER TABLE cirurgias ADD COLUMN IF NOT EXISTS repasse_valor NUMERIC(14,2)`);
     await db.query(`ALTER TABLE cirurgias ADD COLUMN IF NOT EXISTS repasse_tabela TEXT`);
     await db.query(`ALTER TABLE cirurgias ADD COLUMN IF NOT EXISTS repasse_nota TEXT`);
+    // Uma linha por CÓDIGO (Willian 30/12/2026): cirurgia_id agrupa as linhas da mesma cirurgia (contagem por cirurgia, não por linha).
+    await db.query(`ALTER TABLE cirurgias ADD COLUMN IF NOT EXISTS codigo TEXT`);
+    await db.query(`ALTER TABLE cirurgias ADD COLUMN IF NOT EXISTS cirurgia_id TEXT`);
+    await db.query(`ALTER TABLE cirurgias ADD COLUMN IF NOT EXISTS ordem INT`);
     await db.query(`CREATE TABLE IF NOT EXISTS sincronizacoes (
       prestador_id INT NOT NULL REFERENCES prestadores(id) ON DELETE CASCADE,
       convenio TEXT NOT NULL,

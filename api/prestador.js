@@ -194,9 +194,9 @@ module.exports = L.rota(async (req, res) => {
     const linhas = await db.query(
       `SELECT to_char(data, 'YYYY-MM-DD') AS data, hora, hospital, paciente, convenio, procedimento, funcao, cirurgiao, situacao,
               status_fat, detalhe, lote, guia, faturado::float8 AS faturado, recebido::float8 AS recebido, glosado::float8 AS glosado,
-              to_char(data_pagamento, 'YYYY-MM-DD') AS data_pagamento, repasse_valor::float8 AS repasse_valor, repasse_tabela, repasse_nota
+              to_char(data_pagamento, 'YYYY-MM-DD') AS data_pagamento, repasse_valor::float8 AS repasse_valor, codigo, cirurgia_id, ordem
          FROM cirurgias WHERE prestador_id = $1
-        ORDER BY data DESC, hora DESC NULLS LAST, paciente, id`,
+        ORDER BY data DESC, hora DESC NULLS LAST, paciente, cirurgia_id, ordem, id`,
       [prestadorId]
     );
     if (!linhas.length) return L.responder(res, 404, { erro: 'Esta aba não existe para este prestador.' });
@@ -352,6 +352,19 @@ module.exports = L.rota(async (req, res) => {
         GROUP BY COALESCE(medico, ''), convenio, tipo
         ORDER BY COALESCE(medico, '') = '', 1, convenio, CASE tipo WHEN 'CONSULTA' THEN 1 WHEN 'SADT' THEN 2 WHEN 'HONORÁRIO' THEN 3 ELSE 4 END, tipo`,
       [prestadorId, mes, soTipos]) : [];
+    // Linha "REPASSE HOSPITAL" (Willian 30/12/2026, piloto NILBERTO): por competência (mês da cirurgia), as cirurgias em REPASSE com o valor
+    // calculado entram como um convênio a mais (honorário/GIH), "AGUARDANDO REPASSE DO HOSPITAL", sem data prevista e sem listar pacientes.
+    if (!medico){
+      const [rep] = await db.query(
+        `SELECT count(DISTINCT cirurgia_id)::int AS n, COALESCE(sum(repasse_valor), 0)::float8 AS valor FROM cirurgias
+          WHERE prestador_id = $1 AND situacao = 'REPASSE' AND to_char(data, 'YYYY-MM') = $2`, [prestadorId, mes]);
+      if (rep && rep.n > 0){
+        grupos.push({ convenio: 'REPASSE HOSPITAL', tipo: 'HONORÁRIO', guias: rep.n, procedimentos: rep.n, faturado: rep.valor, recebido: 0, glosado: 0, a_receber: rep.valor,
+          pago: false, n_pagos: 0, n_aguardando: rep.n, tudo_glosado: false, pago_de: null, data_pagamento: null, previsao: null, primeiro_envio: null, ultimo_envio: null,
+          situacao_fixa: 'AGUARDANDO REPASSE DO HOSPITAL' });
+        por_convenio.push({ convenio: 'REPASSE HOSPITAL', guias: rep.n, faturado: rep.valor, recebido: 0, glosado: 0, a_receber: rep.valor });
+      }
+    }
     // CLINICAR (opção painelProcedimentos — Gustavo 11/12/2026): o Resumo mensal sai por PROCEDIMENTO (mesma conta do
     // Painel e de Faturas: L.resumirAtendimentos), com a situação/previsão de pagamento de cada convênio
     // (Unimed por operadora, como na tabela de procedimentos).

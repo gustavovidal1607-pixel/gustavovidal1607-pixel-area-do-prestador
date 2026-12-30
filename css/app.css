@@ -580,6 +580,8 @@ button.lote-cabeca:focus-visible{outline:2px solid var(--azul); outline-offset:-
 .tabela-cirurgias thead th:nth-child(n+7):nth-child(-n+9){text-align:left;}
 .tabela-cirurgias thead th:nth-child(n+9){text-align:right;}
 .tabela-cirurgias td.num small.quando{font-family:var(--fonte); white-space:normal; max-width:150px; margin-left:auto;}
+.tabela-cirurgias tr.cir-cont td,.tabela-cirurgias tr.cir-cont th{border-top:0; padding-top:2px;}
+.tabela-cirurgias tr.cir-cont{background:#FBFCFE;}
 .cir-nota{margin-top:4px; font-size:12px;}
 .cir-nota summary{cursor:pointer; color:var(--azul);}
 .cir-rodape{margin:8px 4px 12px; font-size:12px; color:var(--cinza);}
@@ -592,6 +594,7 @@ button.lote-cabeca:focus-visible{outline:2px solid var(--azul); outline-offset:-
 .cir-hosp-cab strong{display:block; font:700 22px var(--fonte-titulo); color:var(--tinta); margin:2px 0;}
 .cir-hosp-cab small{color:var(--cinza); font-size:12px;}
 .cir-quadros{display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:6px;}
+.cir-quadro{min-height:52px;}
 .cir-quadro{cursor:pointer; border-radius:10px; padding:6px 8px; background:#F5F8FC; border-top:3px solid #C9D5E3; min-height:58px;}
 .cir-quadro:hover{background:#EAF1FA;}
 .cir-quadro.ativo{background:#DCEBFB; box-shadow:inset 0 0 0 1px var(--azul);}
@@ -601,6 +604,9 @@ button.lote-cabeca:focus-visible{outline:2px solid var(--azul); outline-offset:-
 .cir-quadro.q-faturado,.cir-quadro.q-recebido{border-top-color:#2E9E6B;}
 .cir-quadro.q-glosado{border-top-color:#B3261E;}
 .cir-quadro.q-pendente{border-top-color:#D9822B;}
+.cir-quadro.q-aguardando{border-top-color:#0B8FC4;}
+.cir-quadro.q-semdireito{border-top-color:#B3261E; background:#FDECEA;}
+.cir-quadro.q-semdireito .rotulo,.cir-quadro.q-semdireito strong{color:#B3261E;}
 .cir-quadro.q-repasse{border-top-color:#0B8FC4;}
 .cir-quadro.q-particular{border-top-color:#8A94A3;}
 @media (max-width:1100px){.cir-hospitais{grid-template-columns:repeat(2, minmax(0,1fr));}}
