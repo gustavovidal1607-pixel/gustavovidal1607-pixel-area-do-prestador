@@ -399,6 +399,21 @@ def aplicar_competencias(linhas, convenio="", planilha_antes=False, planilha_sem
     return detalhe
 
 
+# Willian 30/12/2026, NILBERTO SIQUEIRA (UROCLIN): a competência das CONSULTAS e dos SADT é o MÊS DA DATA DE REALIZAÇÃO
+# (atendimento), não o mês do envio. Honorário/GIH (cirurgias) continua pela regra do convênio. Só este prestador.
+COMP_REALIZACAO_PRESTADORES = {"NILBERTO SIQUEIRA"}
+
+
+def competencia_pela_realizacao(linhas):
+    for l in linhas:
+        t = sem_acento(l.get("tipo"))
+        if t.startswith(("GIH", "HONOR", "CIRURG")):
+            continue
+        d = como_data(l.get("data"))
+        if d:
+            l["comp"] = f"{d.year:04d}-{d.month:02d}"
+
+
 def competencia_pela_previsao(linhas):
     """Willian 12/12: previsão até o mês seguinte ao envio = competência anterior ao envio; depois disso = mês do envio.
     Sem previsão: o mês do pagamento. Mesmo lote = mesma competência."""
@@ -771,6 +786,8 @@ def ler_planilha(caminho, convenio, medico_pasta=None):
                                            dia01_real=(conv_sa, pasta_prest) in DIA_01_REAL_CONVENIO_PRESTADOR)
             if (conv_sa, pasta_prest) in PREVISAO_MANDA_CONVENIO_PRESTADOR or conv_sa.upper() in PREVISAO_MANDA_CONVENIOS:
                 competencia_pela_previsao(linhas)
+            if pasta_prest in COMP_REALIZACAO_PRESTADORES:
+                competencia_pela_realizacao(linhas)
             return linhas, avisos, aba, detalhe, lancamentos
         finally:
             wb.close()
