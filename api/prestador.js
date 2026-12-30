@@ -444,7 +444,7 @@ module.exports = L.rota(async (req, res) => {
            FROM cirurgias WHERE prestador_id = $1 AND to_char(data, 'YYYY-MM') = $2 ORDER BY data, hora NULLS LAST, cirurgia_id, ordem, id`, [prestadorId, mes]);
       if (cm.length) cirurgias_mes = cm;
     }
-    return L.responder(res, 200, { prestador, mes, grupos, por_convenio, por_medico, por_medico_conv, procedimentos, cirurgias_mes, gerado_em: new Date().toISOString(), ...infoMedico });
+    return L.responder(res, 200, { prestador, mes, grupos, por_convenio, por_medico, por_medico_conv, procedimentos, cirurgias_mes, resumo_opcoes: { centralizado: !!L.opcoesPrestador(prestador.nome).resumoCentralizado, sem_nota: !!L.opcoesPrestador(prestador.nome).resumoSemNota }, gerado_em: new Date().toISOString(), ...infoMedico });
   }
 
   return L.responder(res, 400, { erro: 'Ação desconhecida.' });

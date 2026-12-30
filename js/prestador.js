@@ -1765,6 +1765,7 @@
         </div>
 `; };
     return `
+        <div class="${r.resumo_opcoes && r.resumo_opcoes.centralizado ? 'folha-centro' : ''}">
         <header class="folha-cabeca">
           <img src="img/logo.svg" alt="Faturas Med" class="folha-logo">
           <div class="folha-titulo">
@@ -1776,8 +1777,9 @@
         </header>
         ${(blocosResumo(r) || [{ titulo: null, r }]).map(bl => corpoFolha(bl.r, bl.titulo)).join('')}
         ${cirurgiasResumoHtml(r)}
-        <p class="folha-nota">${h(NOTA_RESUMO)}</p>
-        <footer class="folha-rodape">${h(RODAPE_EMPRESA)}<br>gerado em ${h(CF().quandoBR(gerado))}</footer>`;
+        ${r.resumo_opcoes && r.resumo_opcoes.sem_nota ? '' : `<p class="folha-nota">${h(NOTA_RESUMO)}</p>`}
+        <footer class="folha-rodape">${h(RODAPE_EMPRESA)}<br>gerado em ${h(CF().quandoBR(gerado))}</footer>
+        </div>`;
   }
 
   // capas = anexa os PDFs dos protocolos da competência (só quando o prestador
@@ -2080,6 +2082,7 @@
     const espaco = precisa => { if (y - precisa < 70) novaPagina(false); };
 
     novaPagina(true);
+    const CENTRO = !!(r.resumo_opcoes && r.resumo_opcoes.centralizado);   // Willian 30/12 (NILBERTO): tudo centralizado
     const caberP = (s, f, tam, w) => { s = String(s); if (larg(s, f, tam) <= w) return s; while (s.length > 1 && larg(s + '…', f, tam) > w) s = s.slice(0, -1); return s + '…'; };
     if (r.procedimentos){
       // CLINICAR (Gustavo 11/12): Convênio | Procedimento | Atendimentos | Valor | Valor unitário | Previsão de pagamento
@@ -2137,21 +2140,23 @@
       { rot: 'A RECEBER', x: 548, v: g => dinheiro(g.a_receber) },
       { rot: '% GLOSA', x: 590, v: g => pct(pctGlosa(g)) },
     ];
+    COLS.forEach((c, i) => { c.cx = [246, 300, 374, 444, 513, 569][i]; });
     const cabecalhoTabela = (primeiro = 'CONVÊNIO', comTipo = true, comPrev = true) => {
       pagina.drawRectangle({ x: M, y: y - 9, width: W - 2 * M, height: 26, color: CLARO });
-      texto(primeiro, xConv, y, { f: negrito, tam: 7.5, c: CINZA });
-      if (comTipo) texto('TIPO DO LOTE', xTipo, y, { f: negrito, tam: 7.5, c: CINZA });
-      COLS.forEach(c => texto(c.rot, c.x, y, { f: negrito, tam: 7.5, c: CINZA, alinhar: 'dir' }));
-      if (comPrev) texto('SITUAÇÃO', xSit, y, { f: negrito, tam: 7.5, c: CINZA });
+      texto(primeiro, CENTRO ? 104 : xConv, y, { f: negrito, tam: 7.5, c: CINZA, alinhar: CENTRO ? 'centro' : 'esq' });
+      if (comTipo) texto('TIPO DO LOTE', CENTRO ? 197 : xTipo, y, { f: negrito, tam: 7.5, c: CINZA, alinhar: CENTRO ? 'centro' : 'esq' });
+      COLS.forEach(c => texto(c.rot, CENTRO ? c.cx : c.x, y, { f: negrito, tam: 7.5, c: CINZA, alinhar: CENTRO ? 'centro' : 'dir' }));
+      if (comPrev) texto('SITUAÇÃO', CENTRO ? (xSit + xFim) / 2 : xSit, y, { f: negrito, tam: 7.5, c: CINZA, alinhar: CENTRO ? 'centro' : 'esq' });
       y -= 25;
     };
-    const valoresLinha = (g, opc) => COLS.forEach(c => texto(c.v(g), c.x, y, { tam: 9, alinhar: 'dir', ...opc }));
+    const valoresLinha = (g, opc) => COLS.forEach(c => texto(c.v(g), CENTRO ? c.cx : c.x, y, { tam: 9, alinhar: CENTRO ? 'centro' : 'dir', ...opc }));
     // corta o texto para caber até a largura (nomes longos de médico/convênio)
     const caber = (s, f, tam, w) => { s = String(s); if (larg(s, f, tam) <= w) return s; while (s.length > 1 && larg(s + '…', f, tam) > w) s = s.slice(0, -1); return s + '…'; };
     // situação: uma linha; se não couber (pago + aguardando), duas linhas menores
     const desenharSituacao = g => {
       const sg = situacaoGrupo(g.convenio, g), corSit = sg.classe === 'pago' ? VERDE : sg.classe === 'vermelho' ? cor('#B3261E') : TINTA;
       const umaLinha = sg.partes.join(' · ');
+      if (CENTRO){ texto(caber(umaLinha, fonte, 8, xFim - xSit), (xSit + xFim) / 2, y, { tam: 8, c: corSit, alinhar: 'centro' }); return; }
       if (larg(umaLinha, fonte, 8.5) <= xFim - xSit){
         if (sg.partes.length > 1){
           const p0 = sg.partes[0] + ' · ';
@@ -2183,8 +2188,8 @@
           texto('Subtotal', xTipo, y, { f: negrito, tam: 9 });
           valoresLinha(g, { f: negrito });
         } else {
-          if (l.primeira || g.convenio !== convAtual) { const tc = larg(g.convenio, negrito, 9) <= xTipo - xConv - 6 ? 9 : 8; texto(caber(g.convenio, negrito, tc, xTipo - xConv - 4), xConv, y, { f: negrito, tam: tc }); }
-          texto(caber(tipoNome(g.tipo), fonte, 9, COLS[0].x - xTipo - 30), xTipo, y, { tam: 9 });
+          if (l.primeira || g.convenio !== convAtual) { const tc = larg(g.convenio, negrito, 9) <= xTipo - xConv - 6 ? 9 : 8; texto(caber(g.convenio, negrito, tc, xTipo - xConv - 4), CENTRO ? 104 : xConv, y, { f: negrito, tam: tc, alinhar: CENTRO ? 'centro' : 'esq' }); }
+          texto(caber(tipoNome(g.tipo), fonte, 9, COLS[0].x - xTipo - 30), CENTRO ? 197 : xTipo, y, { tam: 9, alinhar: CENTRO ? 'centro' : 'esq' });
           valoresLinha(g);
           desenharSituacao(g);
           if (false){
@@ -2213,7 +2218,7 @@
     const BRANCO = rgb(1, 1, 1);
     pagina.drawRectangle({ x: M, y: y - 11, width: W - 2 * M, height: 30, color: TINTA });
     texto('TOTAL', M + 14, y, { f: negrito, tam: 10.5, c: BRANCO });
-    COLS.forEach(c => texto(c.v(total), c.x, y, { f: negrito, tam: 9.5, c: BRANCO, alinhar: 'dir' }));
+    COLS.forEach(c => texto(c.v(total), CENTRO ? c.cx : c.x, y, { f: negrito, tam: 9.5, c: BRANCO, alinhar: CENTRO ? 'centro' : 'dir' }));
     y -= 44;
     if (r.por_medico && r.por_medico.length > 1){
       // Willian 22/12/2026: 1ª página só o geral; a 2ª página traz cada médico separado por convênio e tipo, com o total dele.
@@ -2232,8 +2237,8 @@
         let convM = null;
         for (const g of linhasM){
           if (y - 18 < 70){ novaPagina(false); cabecalhoTabela('CONVÊNIO', true, true); convM = null; }
-          if (g.convenio !== convM){ const tc = larg(g.convenio, negrito, 9) <= xTipo - xConv - 6 ? 9 : 8; texto(caber(g.convenio, negrito, tc, xTipo - xConv - 4), xConv, y, { f: negrito, tam: tc }); }
-          texto(caber(tipoNome(g.tipo), fonte, 9, COLS[0].x - xTipo - 30), xTipo, y, { tam: 9 });
+          if (g.convenio !== convM){ const tc = larg(g.convenio, negrito, 9) <= xTipo - xConv - 6 ? 9 : 8; texto(caber(g.convenio, negrito, tc, xTipo - xConv - 4), CENTRO ? 104 : xConv, y, { f: negrito, tam: tc, alinhar: CENTRO ? 'centro' : 'esq' }); }
+          texto(caber(tipoNome(g.tipo), fonte, 9, COLS[0].x - xTipo - 30), CENTRO ? 197 : xTipo, y, { tam: 9, alinhar: CENTRO ? 'centro' : 'esq' });
           valoresLinha(g);
           desenharSituacao(g);
           convM = g.convenio;
@@ -2261,11 +2266,14 @@
         y -= 40;
       };
       const cx = { data: M + 6, hosp: 86, pac: 134, conv: 226, cod: 280, proc: 316, func: 398, sit: 438, st: 524, fat: 684, rec: 742, rep: W - M - 6 };
+      const fins = { data: cx.hosp, hosp: cx.pac, pac: cx.conv, conv: cx.cod, cod: cx.proc, proc: cx.func, func: cx.sit, sit: cx.st, st: cx.fat - 50 };
+      const ctr = k => (cx[k] + fins[k]) / 2;
+      const numC = (v, k, o = {}) => texto(v, CENTRO ? cx[k] - 28 : cx[k], y, { tam: 7, alinhar: CENTRO ? 'centro' : 'dir', ...o });
       const cabC = () => {
         pagina.drawRectangle({ x: M, y: y - 9, width: W - 2 * M, height: 26, color: CLARO });
         [['DATA', 'data'], ['HOSPITAL', 'hosp'], ['PACIENTE', 'pac'], ['CONVÊNIO', 'conv'], ['CÓDIGO', 'cod'], ['PROCEDIMENTO', 'proc'], ['FUNÇÃO', 'func'], ['SITUAÇÃO', 'sit'], ['STATUS / MOTIVO', 'st']]
-          .forEach(([rot, k]) => texto(rot, cx[k], y, { f: negrito, tam: 6.5, c: CINZA }));
-        [['FATURADO', 'fat'], ['RECEBIDO', 'rec'], ['REPASSE', 'rep']].forEach(([rot, k]) => texto(rot, cx[k], y, { f: negrito, tam: 6.5, c: CINZA, alinhar: 'dir' }));
+          .forEach(([rot, k]) => texto(rot, CENTRO ? ctr(k) : cx[k], y, { f: negrito, tam: 6.5, c: CINZA, alinhar: CENTRO ? 'centro' : 'esq' }));
+        [['FATURADO', 'fat'], ['RECEBIDO', 'rec'], ['REPASSE', 'rep']].forEach(([rot, k]) => texto(rot, CENTRO ? cx[k] - 28 : cx[k], y, { f: negrito, tam: 6.5, c: CINZA, alinhar: CENTRO ? 'centro' : 'dir' }));
         y -= 25;
       };
       const bloco = (ls, ehRepasse) => {
@@ -2274,7 +2282,7 @@
         ls.forEach((l, i) => {
           if (y - 16 < 70){ novaPagina(false); cabC(); }
           const nova = i === 0 || ls[i - 1].cirurgia_id !== l.cirurgia_id;
-          const T = (s, k, prox, o = {}) => texto(caberP(s, o.f || fonte, 7, prox - cx[k] - 4), cx[k], y, { tam: 7, ...o });
+          const T = (s, k, prox, o = {}) => texto(caberP(s, o.f || fonte, 7, prox - cx[k] - 4), CENTRO ? ctr(k) : cx[k], y, { tam: 7, alinhar: CENTRO ? 'centro' : 'esq', ...o });
           if (nova){
             T(dataBR(l.data), 'data', cx.hosp); T(hospCurto(l.hospital), 'hosp', cx.pac); T(l.paciente || '', 'pac', cx.conv, { f: negrito });
             T(nomeConvCir(l.convenio), 'conv', cx.cod); T(l.funcao || '', 'func', cx.sit);
@@ -2283,17 +2291,17 @@
           const cs = { 'FATURADO': VERDE, 'RECEBIDO': VERDE, 'SEM DIREITO AO AUXÍLIO': cor('#B3261E'), 'PENDENTE DE FATURAMENTO': cor('#9A4D0C') }[l.situacao] || TINTA;
           T(sitCirTxt(l), 'sit', cx.st, { c: cs, f: negrito });
           T(statusCirTxt(l).join(' · '), 'st', cx.fat - 50);
-          if (l.faturado >= 0.005) texto(dinheiro(l.faturado), cx.fat, y, { tam: 7, alinhar: 'dir' });
-          if (l.recebido >= 0.005) texto(dinheiro(l.recebido), cx.rec, y, { tam: 7, alinhar: 'dir' });
-          if (l.situacao === 'REPASSE' && l.repasse_valor !== null && l.repasse_valor !== undefined) texto(dinheiro(l.repasse_valor), cx.rep, y, { tam: 7, alinhar: 'dir' });
+          if (l.faturado >= 0.005) numC(dinheiro(l.faturado), 'fat');
+          if (l.recebido >= 0.005) numC(dinheiro(l.recebido), 'rec');
+          if (l.situacao === 'REPASSE' && l.repasse_valor !== null && l.repasse_valor !== undefined) numC(dinheiro(l.repasse_valor), 'rep');
           y -= 5; pagina.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.4, color: LINHA }); y -= 10;
         });
         espaco(30);
         const t = somaCirR(ls);
         pagina.drawRectangle({ x: M, y: y - 6, width: W - 2 * M, height: 18, color: FINA });
         texto(ehRepasse ? 'Subtotal do repasse' : 'Subtotal', cx.proc, y, { f: negrito, tam: 8.5 });
-        if (ehRepasse) texto(dinheiro(t.rep), cx.rep, y, { f: negrito, tam: 8.5, alinhar: 'dir' });
-        else { texto(dinheiro(t.fat), cx.fat, y, { f: negrito, tam: 8.5, alinhar: 'dir' }); texto(dinheiro(t.rec), cx.rec, y, { f: negrito, tam: 8.5, alinhar: 'dir' }); }
+        if (ehRepasse) numC(dinheiro(t.rep), 'rep', { f: negrito, tam: 8.5 });
+        else { numC(dinheiro(t.fat), 'fat', { f: negrito, tam: 8.5 }); numC(dinheiro(t.rec), 'rec', { f: negrito, tam: 8.5 }); }
         y -= 34;
       };
       faixa('CIRURGIAS DO MÊS');
@@ -2303,7 +2311,8 @@
     }
     espaco(30);
     // nota em até duas linhas
-    const palavras = (r.procedimentos ? NOTA_PROC : NOTA_RESUMO).split(' '); let lin = '';
+    const semNota = !!(r.resumo_opcoes && r.resumo_opcoes.sem_nota);   // Willian 30/12 (NILBERTO): sem o rodapé explicativo
+    const palavras = semNota ? [] : (r.procedimentos ? NOTA_PROC : NOTA_RESUMO).split(' '); let lin = '';
     for (const w of palavras){
       if (larg(lin + ' ' + w, fonte, 7.5) > W - 2 * M - 10){ texto(lin, M, y, { tam: 7.5, c: CINZA }); y -= 10; lin = w; }
       else lin = lin ? lin + ' ' + w : w;

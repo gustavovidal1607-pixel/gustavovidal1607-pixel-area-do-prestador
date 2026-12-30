@@ -54,6 +54,7 @@ const ABAS_EXCLUSIVAS = { 'PATHOLOGY': ['lotes'] };
 const PACOTE_HONORARIOS = { cartoesTipo: true, faturasAbertas: true, acatadoComoAcatado: true, filtroAcatadas: true, painelTipos: ['HONORÁRIO'] };
 const PERSONALIZACAO = {
   'INTEGRADA INFANTIL': { abaRecursos: true, lotesFechados: true, atencaoEmAnalise: true, historicoGuia: true, seloLoteRecurso: true, acatadoComoAcatado: true, cartoesRecursoClicaveis: true },   // Gustavo 26/11
+  'NILBERTO SIQUEIRA': { resumoCentralizado: true, resumoSemNota: true },   // Willian 30/12: Resumo (aba e PDF) com tudo centralizado e sem o rodapé explicativo (piloto)
   'MARCELO RAPOSO': { faturasPorConvenio: true, ...PACOTE_HONORARIOS },   // Gustavo 03/12 (Unimed Macaé / Intercâmbio separadas no sync) + 10/12
   'NILTON': { faturasPorConvenio: true, ...PACOTE_HONORARIOS },           // Gustavo 03/12 + 10/12
   // Fernando: SEM painelTipos por enquanto — as planilhas dele (Bradesco, Petrobras, Unimed) não têm nenhuma guia

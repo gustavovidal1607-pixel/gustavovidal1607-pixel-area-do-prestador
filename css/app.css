@@ -956,3 +956,7 @@ body.com-resumo{overflow:hidden;}
 .cir-sub-h{margin-top:18px;}
 .tabela-cirurgias-resumo tfoot tr.subtotal td{background:#EBF0F5; font-weight:700;}
 .folha-tabela td.sit-txt.vermelho,.sit-txt.vermelho{color:#B3261E; font-weight:700;}
+
+/* Resumo centralizado (NILBERTO, Willian 30/12) */
+.folha-centro .folha-tabela th,.folha-centro .folha-tabela td,.folha-centro .folha-tabela tfoot td,.folha-centro .folha-tabela td.num,.folha-centro .folha-tabela th.num,.folha-centro .folha-tabela td.sit-txt{text-align:center;}
+.folha-centro .folha-tabela td.conv{text-align:center;}
