@@ -960,3 +960,10 @@ body.com-resumo{overflow:hidden;}
 /* Resumo centralizado (NILBERTO, Willian 30/12) */
 .folha-centro .folha-tabela th,.folha-centro .folha-tabela td,.folha-centro .folha-tabela tfoot td,.folha-centro .folha-tabela td.num,.folha-centro .folha-tabela th.num,.folha-centro .folha-tabela td.sit-txt{text-align:center;}
 .folha-centro .folha-tabela td.conv{text-align:center;}
+/* Willian 30/12: centralizar SO a tabela por convenio; a tabela Cirurgias do mes fica alinhada a esquerda e cabe na folha */
+.folha-centro .tabela-cirurgias-resumo th,.folha-centro .tabela-cirurgias-resumo td{text-align:left;}
+.folha-centro .tabela-cirurgias-resumo th.num,.folha-centro .tabela-cirurgias-resumo td.num{text-align:right;}
+.tabela-cirurgias-resumo{width:100%;font-size:12px;}
+.tabela-cirurgias-resumo th,.tabela-cirurgias-resumo td{padding:6px 5px;}
+.tabela-cirurgias-resumo td.num,.tabela-cirurgias-resumo th.num{white-space:nowrap;}
+
