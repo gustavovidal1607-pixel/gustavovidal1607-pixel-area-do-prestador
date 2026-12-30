@@ -931,3 +931,19 @@ body.com-resumo{overflow:hidden;}
 .login-instalar:hover{background:rgba(255,255,255,.22);}
 .passos-instalar{margin:0; padding-left:20px; display:flex; flex-direction:column; gap:8px; font-size:14.5px; color:var(--tinta);}
 @media (max-width:720px){ .topo-instalar{display:none;} }
+
+/* Controle de Cirurgias: hospital = quadrado simples; cartoes gerais (Willian 30/12) */
+.cir-hospitais{grid-template-columns:repeat(4, minmax(0,1fr)); gap:10px;}
+.cir-hosp-q{cursor:pointer; background:#fff; border:1px solid var(--linha); border-radius:12px; padding:10px 14px; box-shadow:0 1px 2px rgba(15,40,70,.05);}
+.cir-hosp-q:hover{background:#F5F8FC;}
+.cir-hosp-q.ativo{border-color:var(--azul); box-shadow:0 0 0 2px var(--azul-claro); background:#EAF1FA;}
+.cir-hosp-q .rotulo{display:block; font:700 11.5px var(--fonte-titulo); text-transform:uppercase; letter-spacing:.05em; color:var(--cinza);}
+.cir-hosp-q strong{font:700 24px var(--fonte-titulo); color:var(--tinta);}
+.cir-hosp-q small{margin-left:6px; color:var(--cinza); font-size:12px;}
+.cir-cartoes{display:grid; grid-template-columns:repeat(6, minmax(0,1fr)); gap:10px; margin:0 0 14px;}
+.cir-cartao.q-faturado,.cir-cartao.q-recebido{border-top-color:#2E9E6B;}
+.cir-cartao.q-glosado{border-top-color:#B3261E;}
+.cir-cartao.q-pendente{border-top-color:#D9822B;}
+.cir-cartao.q-aguardando,.cir-cartao.q-repasse{border-top-color:#0B8FC4;}
+@media (max-width:1100px){.cir-cartoes{grid-template-columns:repeat(3, minmax(0,1fr));}}
+@media (max-width:720px){.cir-cartoes{grid-template-columns:repeat(2, minmax(0,1fr));}}

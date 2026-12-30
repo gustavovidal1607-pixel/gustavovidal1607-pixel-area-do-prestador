@@ -1308,21 +1308,17 @@
     const doConv = doMes.filter(l => !P.cirConv || (l.convenio || '') === P.cirConv);
     const hospitais = [...new Set(todas.map(l => l.hospital))].sort((a, b) => { const i = ORDEM_HOSP_CIR.indexOf(a), j = ORDEM_HOSP_CIR.indexOf(b); return (i < 0 ? 9 : i) - (j < 0 ? 9 : j) || a.localeCompare(b); });
     const linhas = doConv.filter(l => (!P.cirHosp || l.hospital === P.cirHosp) && (!P.cirSit || filtroQuadro(P.cirSit)(l)));
-    const bloco = (hosp, ls) => {
-      const t = somarCir(ls.filter(l => l.situacao === 'FATURADO')), ativoH = P.cirHosp === hosp;
-      const quadro = ([k, rotulo, f, val]) => {
-        const q = ls.filter(f), tq = somarCir(q);
-        const valor = val ? dinheiro(val(tq)) : String(nCir(q));
-        const nq = nCir(q), sub = val ? `${nq} cirurgia${nq === 1 ? '' : 's'}` : '';
-        const ativo = (ativoH || (!hosp && !P.cirHosp)) && P.cirSit === k;
-        return `<div role="button" tabindex="0" class="cir-quadro q-${k.toLowerCase()}${ativo ? ' ativo' : ''}" data-cir-h="${h(hosp)}" data-cir-sit="${k}" aria-pressed="${ativo}" title="Clique para ver só esses${hosp ? ' em ' + h(hosp) : ''}"><span class="rotulo">${h(rotulo)}</span><strong>${valor}</strong>${sub ? `<small>${sub}</small>` : ''}</div>`;
-      };
-      return `<div class="cir-hosp${(hosp ? ativoH && !P.cirSit : !P.cirHosp && !P.cirSit) ? ' ativo' : ''}">
-        <div role="button" tabindex="0" class="cir-hosp-cab" data-cir-h="${h(hosp)}" data-cir-sit="" title="${hosp ? 'Clique para ver só este hospital' : 'Ver todos os hospitais'}">
-          <span class="rotulo">${h(hosp || 'Todos os hospitais')}</span><strong>${dinheiro(t.fat)}</strong><small>faturado · ${nCir(ls)} cirurgia${nCir(ls) === 1 ? '' : 's'}</small>
-        </div>
-        <div class="cir-quadros">${CIR_QUADROS.map(quadro).join('')}</div>
-      </div>`;
+    // Hospitais: quadrado simples (nome + nº de cirurgias), clicável (filtra a lista). Cartões gerais: uma vez só, seguem competência, convênio e hospital.
+    const quadradoHosp = (hosp, ls) => {
+      const n = nCir(ls), ativo = P.cirHosp === hosp;
+      return `<div role="button" tabindex="0" class="cir-hosp-q${ativo ? ' ativo' : ''}" data-cir-h="${h(hosp)}" aria-pressed="${ativo}" title="${hosp ? 'Clique para ver só este hospital' : 'Ver todos os hospitais'}"><span class="rotulo">${h(hosp || 'Todos')}</span><strong>${n}</strong><small>cirurgia${n === 1 ? '' : 's'}</small></div>`;
+    };
+    const baseCartoes = doConv.filter(l => !P.cirHosp || l.hospital === P.cirHosp);
+    const CARTOES_CIR = ['FATURADO', 'RECEBIDO', 'AGUARDANDO', 'GLOSADO', 'PENDENTE', 'REPASSE'];
+    const cartaoGeral = k => {
+      const [, rotulo, f, val] = CIR_QUADROS.find(q => q[0] === k);
+      const q = baseCartoes.filter(f), tq = somarCir(q), n = nCir(q), ativo = P.cirSit === k;
+      return `<div role="button" tabindex="0" class="cartao clicavel cir-cartao q-${k.toLowerCase()}${ativo ? ' ativo' : ''}" data-cir-sit="${k}" aria-pressed="${ativo}" title="${ativo ? 'Clique de novo para ver todas' : 'Clique para ver só essas'}"><span class="rotulo">${h(rotulo)}</span><strong class="valor">${val ? dinheiro(val(tq)) : n}</strong><small>${val ? `${n} cirurgia${n === 1 ? '' : 's'}` : `cirurgia${n === 1 ? '' : 's'}`}</small></div>`;
     };
     topo.innerHTML = `
       <div class="filtros-portal">
@@ -1333,16 +1329,17 @@
           <select id="cir-conv"><option value="">Todos</option>${convs.map(c => `<option value="${h(c)}" ${c === P.cirConv ? 'selected' : ''}>${h(nomeConvCir(c))}</option>`).join('')}</select>
         </label>
       </div>
-      <div class="cir-hospitais">${bloco('', doConv)}${hospitais.map(x => bloco(x, doConv.filter(l => l.hospital === x))).join('')}</div>`;
+      <div class="cir-hospitais">${quadradoHosp('', doConv)}${hospitais.map(x => quadradoHosp(x, doConv.filter(l => l.hospital === x))).join('')}</div>
+      <div class="cartoes cir-cartoes">${CARTOES_CIR.map(cartaoGeral).join('')}</div>`;
     $('#cir-comp').onchange = ev => { P.cirComp = ev.target.value; desenharCirurgias(); };
     $('#cir-conv').onchange = ev => { P.cirConv = ev.target.value; desenharCirurgias(); };
     $$('[data-cir-h]', topo).forEach(c => {
-      const ir = () => {
-        const hosp = c.dataset.cirH, k = c.dataset.cirSit;
-        if (P.cirHosp === hosp && P.cirSit === k){ P.cirHosp = ''; P.cirSit = ''; }   // clicar de novo limpa
-        else { P.cirHosp = hosp; P.cirSit = k; }
-        desenharCirurgias();
-      };
+      const ir = () => { const hosp = c.dataset.cirH; P.cirHosp = P.cirHosp === hosp ? '' : hosp; desenharCirurgias(); };
+      c.onclick = ir;
+      c.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' '){ ev.preventDefault(); ir(); } };
+    });
+    $$('[data-cir-sit]', topo).forEach(c => {
+      const ir = () => { const k = c.dataset.cirSit; P.cirSit = P.cirSit === k ? '' : k; desenharCirurgias(); };
       c.onclick = ir;
       c.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' '){ ev.preventDefault(); ir(); } };
     });
